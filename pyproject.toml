@@ -1,0 +1,55 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "muxssh-desktop"
+version = "1.0.0"
+description = "Zero-.exe cross-platform Python SSH & tmux workstation for restricted Windows, macOS, and Linux (with AI CLI screenshot upload)"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.10"
+authors = [
+  { name = "MuxSSH" },
+]
+keywords = ["ssh", "tmux", "terminal", "asyncssh", "xterm", "devops", "cli"]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Environment :: Web Environment",
+  "Intended Audience :: Developers",
+  "Intended Audience :: System Administrators",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: System :: Networking",
+  "Topic :: Terminals",
+]
+dependencies = [
+  "asyncssh>=2.14.2",
+  "starlette>=0.38.0",
+  "uvicorn>=0.30.0",
+  "websockets>=13.0",
+  "keyring>=25.0.0",
+]
+
+[project.scripts]
+muxssh = "muxssh_desktop.cli:main"
+muxssh-desktop = "muxssh_desktop.cli:main"
+muxssh-shortcut = "muxssh_desktop.shortcut:main"
+
+[project.urls]
+Homepage = "https://github.com/muxssh/muxssh-desktop"
+Repository = "https://github.com/muxssh/muxssh-desktop"
+Issues = "https://github.com/muxssh/muxssh-desktop/issues"
+"iOS App" = "https://apps.apple.com/app/id6850331235"
+
+[tool.setuptools.packages.find]
+include = ["muxssh_desktop*"]
+
+[tool.setuptools.package-data]
+muxssh_desktop = ["static/*", "static/vendor/*"]

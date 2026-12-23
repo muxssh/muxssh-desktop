@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MuxSSH Desktop v1.0.0</title>
+  <meta name="theme-color" content="#0f1117" />
+  <link rel="icon" href="/favicon.ico?v=1.0.0" sizes="any" />
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg?v=1.0.0" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/icon-32.png?v=1.0.0" />
+  <link rel="apple-touch-icon" sizes="192x192" href="/static/icon-192.png?v=1.0.0" />
+  <link rel="manifest" href="/static/manifest.webmanifest?v=1.0.0" />
+  <link rel="stylesheet" href="/static/vendor/xterm.css" />
+  <link rel="stylesheet" href="/static/styles.css?v=1.0.0" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <button id="btn-hosts" class="pill-btn"></button>
+      <div id="tabs-strip" class="tabs-strip"></div>
+      <div class="topbar-actions">
+        <button id="btn-new-tab" class="pill-btn primary"></button>
+        <div id="layout-switcher" class="layout-group">
+          <button class="layout-btn" data-layout="1x1">1</button>
+          <button class="layout-btn" data-layout="1x2">1×2</button>
+          <button class="layout-btn" data-layout="2x1">2×1</button>
+          <button class="layout-btn" data-layout="2x2">2×2</button>
+        </div>
+        <button id="btn-search" class="pill-btn"></button>
+        <button id="btn-upload-image" class="pill-btn"></button>
+        <button id="btn-snippets" class="pill-btn"></button>
+        <button id="btn-tmux" class="pill-btn"></button>
+        <button id="btn-keys" class="pill-btn"></button>
+        <button id="btn-settings" class="pill-btn"></button>
+        <button id="btn-lang-quick" class="icon-btn" title="Switch Language"></button>
+      </div>
+    </header>
+
+    <main id="main-stage" class="main-stage">
+      <div id="session-banner" class="session-banner hidden">
+        <span id="session-banner-text"></span>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button id="btn-banner-tofu" class="pill-btn primary hidden"></button>
+          <button id="btn-banner-password" class="pill-btn primary hidden"></button>
+          <button id="btn-banner-reconnect" class="pill-btn"></button>
+        </div>
+      </div>
+
+      <div id="search-bar" class="search-bar hidden">
+        <span id="search-target" class="search-target"></span>
+        <input id="search-input" type="text" />
+        <span id="search-count" class="search-count"></span>
+        <button id="btn-search-case" class="icon-btn" title="Case Sensitive">Aa</button>
+        <button id="btn-search-regex" class="icon-btn" title="Regex">.*</button>
+        <button id="btn-search-prev" class="icon-btn" title="Previous">↑</button>
+        <button id="btn-search-next" class="icon-btn" title="Next">↓</button>
+        <button id="btn-search-all" class="pill-btn"></button>
+        <button id="btn-search-close" class="tab-close">&times;</button>
+      </div>
+
+      <div id="history-search-panel" class="history-search-panel hidden">
+        <div class="history-search-header">
+          <span id="history-search-summary" class="history-search-summary"></span>
+          <div class="history-search-header-actions">
+            <button id="btn-history-live" class="pane-slot-btn hidden"></button>
+            <button id="btn-history-close" class="tab-close">&times;</button>
+          </div>
+        </div>
+        <div id="history-search-list" class="history-search-list"></div>
+      </div>
+
+      <div id="terminal-host" class="terminal-host"></div>
+      <div id="pane-parking" style="display:none;"></div>
+
+      <div id="welcome-screen" class="welcome-screen">
+        <div class="welcome-card">
+          <img class="welcome-icon" src="/static/icon-192.png?v=20261211-9" alt="MuxSSH" />
+          <h1 id="welcome-title"></h1>
+          <p id="welcome-subtitle"></p>
+          <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
+            <button id="btn-welcome-hosts" class="pill-btn primary"></button>
+            <button id="btn-welcome-restore" class="pill-btn hidden"></button>
+          </div>
+          <div class="welcome-companion">
+            <span id="welcome-ios-hint"></span>
+            <a id="welcome-ios-link" href="https://apps.apple.com/app/id6850331235" target="_blank" rel="noopener noreferrer"></a>
+          </div>
+        </div>
+      </div>
+
+      <div id="drop-overlay" class="drop-overlay"></div>
+      <input id="image-file-input" type="file" accept="image/*" multiple style="display:none;" />
+    </main>
+  </div>
+
+  <div id="tab-context-menu" class="context-menu"></div>
+  <div id="modal-backdrop" class="modal-backdrop">
+    <div id="modal-container" class="modal"></div>
+  </div>
+  <div id="toast" class="toast"></div>
+
+  <script src="/static/vendor/xterm.js"></script>
+  <script src="/static/vendor/addon-fit.js"></script>
+  <script src="/static/vendor/addon-web-links.js"></script>
+  <script src="/static/vendor/addon-search.js"></script>
+  <script charset="utf-8" src="/static/i18n.js?v=1.0.0"></script>
+  <script charset="utf-8" src="/static/app.js?v=1.0.0"></script>
+</body>
+</html>
