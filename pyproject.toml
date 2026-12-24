@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "muxssh-desktop"
-version = "1.0.0"
+version = "1.0.1"
 description = "Zero-.exe cross-platform Python SSH & tmux workstation for restricted Windows, macOS, and Linux (with AI CLI screenshot upload)"
 readme = "README.md"
 license = {text = "MIT"}

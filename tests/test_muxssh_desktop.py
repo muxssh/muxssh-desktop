@@ -574,3 +574,65 @@ def test_http_websocket_and_image_upload_endpoint(tmp_path: Path) -> None:
                 srv_loop.call_soon_threadsafe(stop_fut.set_result, None)
             t.join(timeout=3)
 
+
+def test_asyncssh_connect_disables_ssh_config_parsing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ensure both jump and target connections pass config=() to avoid GBK decode errors on Windows."""
+    seen_kwargs: list[dict[str, object]] = []
+
+    async def _fake_connect(*_args: object, **kwargs: object) -> object:
+        seen_kwargs.append(dict(kwargs))
+        raise RuntimeError("STOP_AFTER_CAPTURE")
+
+    monkeypatch.setattr(asyncssh, "connect", _fake_connect)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        store = ConfigStore(base_dir=Path(tmp))
+        key_vault = KeyVault(store)
+        cred_vault = CredentialVault(use_keyring=False)
+        jump = HostProfile(id="jump-1", name="Jump", host="127.0.0.1", port=22, username="ops", auth_method="password")
+        target = HostProfile(
+            id="target-1",
+            name="Target",
+            host="127.0.0.2",
+            port=22,
+            username="dev",
+            auth_method="password",
+            jump_host_id="jump-1",
+        )
+        manager = SessionManager(store=store, key_vault=key_vault, cred_vault=cred_vault)
+
+        async def _run_direct_and_jump() -> None:
+            from muxssh_desktop.ssh_manager import TerminalSession
+
+            s_direct = TerminalSession(
+                session_id="s-direct",
+                profile=target,
+                jump_profile=None,
+                tmux_config=TmuxConfig(enabled=False),
+                open_as_shell=True,
+                key_vault=key_vault,
+                cred_vault=cred_vault,
+                keep_alive_seconds=0,
+            )
+            await s_direct.connect(password="pw")
+
+            s_jump = TerminalSession(
+                session_id="s-jump",
+                profile=target,
+                jump_profile=jump,
+                tmux_config=TmuxConfig(enabled=False),
+                open_as_shell=True,
+                key_vault=key_vault,
+                cred_vault=cred_vault,
+                keep_alive_seconds=0,
+            )
+            await s_jump.connect(password="pw", jump_password="jpw")
+            _ = manager
+
+        asyncio.run(_run_direct_and_jump())
+
+    assert len(seen_kwargs) == 2
+    assert all(kw.get("config") == () for kw in seen_kwargs)
+    assert all(kw.get("known_hosts") == () for kw in seen_kwargs)
+
+

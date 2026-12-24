@@ -58,10 +58,10 @@ def install_windows_shortcuts(console: bool = False) -> None:
 
     if repo_root is not None:
         entry_script = repo_root / "muxssh.py"
-        launch_args = f'"{entry_script}"'
+        launch_args = f'-X utf8 "{entry_script}"'
         work_dir = str(repo_root)
     else:
-        launch_args = "-m muxssh_desktop"
+        launch_args = "-X utf8 -m muxssh_desktop"
         work_dir = str(Path.home())
 
     ps_script = f"""

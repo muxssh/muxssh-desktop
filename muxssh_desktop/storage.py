@@ -245,7 +245,7 @@ class KeyVault:
                 has_pub = False
             if has_pub:
                 try:
-                    public_key = pub_file.read_text(encoding="utf-8").strip()
+                    public_key = pub_file.read_text(encoding="utf-8", errors="replace").strip()
                     pub_obj = asyncssh.import_public_key(public_key)
                     fingerprint = pub_obj.get_fingerprint("sha256")
                     algorithm = pub_obj.get_algorithm().replace("ssh-", "").upper()

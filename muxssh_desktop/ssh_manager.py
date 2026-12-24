@@ -233,6 +233,7 @@ class TerminalSession:
                     port=self.jump_profile.port,
                     username=self.jump_profile.username,
                     known_hosts=(),
+                    config=(),
                     server_host_key_algs="default",
                     client_factory=lambda: _TOFUSSHClient(
                         role="jump",
@@ -252,6 +253,7 @@ class TerminalSession:
                 "port": self.profile.port,
                 "username": self.profile.username,
                 "known_hosts": (),
+                "config": (),
                 "server_host_key_algs": "default",
                 "client_factory": lambda: _TOFUSSHClient(
                     role="target",
