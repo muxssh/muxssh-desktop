@@ -651,14 +651,17 @@
         }
         return false;
       }
-      // Let global shortcuts handle Find (Ctrl+Shift+F), Font Zoom (Ctrl +/-/0), Quick Zoom (Alt+Z), Pane Focus (Alt+1..4)
+      // Let global shortcuts handle Esc (cancel voice recording), Find (Ctrl+Shift+F), Font Zoom (Ctrl +/-/0), Voice (Alt+V), Quick Zoom (Alt+Z), Pane Focus (Alt+1..4)
+      if (key === "escape" && state.voiceStatus === "recording") {
+        return false;
+      }
       if (ctrlShift && key === "f") {
         return false;
       }
       if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && (key === "=" || key === "+" || key === "-" || key === "_" || key === "0" || code === "Equal" || code === "Minus" || code === "Digit0" || code === "NumpadAdd" || code === "NumpadSubtract" || code === "Numpad0")) {
         return false;
       }
-      if (ev.altKey && !ev.ctrlKey && !ev.metaKey && (code === "KeyZ" || key === "z" || ["Digit1", "Digit2", "Digit3", "Digit4"].includes(code))) {
+      if (ev.altKey && !ev.ctrlKey && !ev.metaKey && (code === "KeyV" || key === "v" || code === "KeyZ" || key === "z" || ["Digit1", "Digit2", "Digit3", "Digit4"].includes(code))) {
         return false;
       }
       return true;
