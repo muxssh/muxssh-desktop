@@ -233,6 +233,30 @@ html, body {
   display: none;
 }
 
+.update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 14px;
+  background: rgba(16, 185, 129, 0.14);
+  border-bottom: 1px solid rgba(52, 211, 153, 0.38);
+  font-size: 12px;
+  color: var(--text);
+  flex-wrap: wrap;
+}
+
+.update-banner.hidden {
+  display: none;
+}
+
+.update-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 .session-banner.error {
   background: rgba(127, 29, 29, 0.45);
   border-bottom-color: rgba(239, 68, 68, 0.45);

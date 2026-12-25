@@ -213,7 +213,23 @@
     "voiceClearKey": "Clear Key",
     "voicePolishLabel": "AI polish (remove fillers & fix CLI terms)",
     "voicePolishModelLabel": "Polish Model",
-    "voicePromptLabel": "Developer Hotwords / Prompt"
+    "voicePromptLabel": "Developer Hotwords / Prompt",
+    "updateAvailableText": "New version v{latest} available (current v{current})",
+    "updateUpgradeNow": "Upgrade Now",
+    "updateUpgrading": "Upgrading…",
+    "updateUpgradedPrompt": "Upgraded to v{latest}. Restart to apply (remote tmux sessions stay alive).",
+    "updateRestartNow": "Restart Now",
+    "updateRestarting": "Restarting MuxSSH Desktop…",
+    "updateCopyCmd": "Copy pip cmd",
+    "updateCopiedCmd": "Copied: pip install -U muxssh-desktop",
+    "updateReleaseNotes": "Release Notes",
+    "updateCheckLabel": "Check for updates automatically (PyPI)",
+    "updateCheckNow": "Check for Updates",
+    "updateChecking": "Checking…",
+    "updateUpToDate": "You're up to date (v{version})",
+    "updateCheckFailed": "Could not reach PyPI right now.",
+    "updateCurrentVersion": "Current Version: v{version}",
+    "updateFailed": "Upgrade failed: {error}"
   };
 
   const ZH = {
@@ -430,7 +446,23 @@
     "voiceClearKey": "清除 Key",
     "voicePolishLabel": "AI 口语整理与技术词纠偏（去口癖）",
     "voicePolishModelLabel": "整理模型",
-    "voicePromptLabel": "开发者热词提示（Prompt）"
+    "voicePromptLabel": "开发者热词提示（Prompt）",
+    "updateAvailableText": "发现新版本 v{latest}（当前 v{current}）",
+    "updateUpgradeNow": "一键升级",
+    "updateUpgrading": "升级中…",
+    "updateUpgradedPrompt": "已升级至 v{latest}，重启后生效（远端 tmux 会话不会断开）。",
+    "updateRestartNow": "立即重启",
+    "updateRestarting": "正在重启 MuxSSH Desktop…",
+    "updateCopyCmd": "复制命令",
+    "updateCopiedCmd": "已复制：pip install -U muxssh-desktop",
+    "updateReleaseNotes": "更新日志",
+    "updateCheckLabel": "启动时自动检查 PyPI 新版本",
+    "updateCheckNow": "检查更新",
+    "updateChecking": "检查中…",
+    "updateUpToDate": "当前已是最新版本（v{version}）",
+    "updateCheckFailed": "暂时无法连接 PyPI 检查更新。",
+    "updateCurrentVersion": "当前版本：v{version}",
+    "updateFailed": "升级失败：{error}"
   };
 
   function resolveLang(setting) {

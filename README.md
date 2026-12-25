@@ -55,6 +55,7 @@ python muxssh.py
 - **Full-History & `tmux` Scrollback Search**: Highlights matches on screen with CJK-accurate positioning and offers **Search All** (`Ctrl+Enter`) to scan full remote `tmux` scrollback history and jump straight to the matching line.
 - **Native ProxyJump & Strict TOFU Verification**: Hop through bastion/VPS servers with per-hop SHA256 fingerprint pinning and OS Keyring (`Windows Credential Manager` / `macOS Keychain`) password storage.
 - **Smart Clipboard (OSC 52 + Windows Shortcuts)**: Supports `tmux` mouse-drag OSC 52 copy, copy-on-select, right-click paste, `Ctrl+Shift+C/V`, and `Ctrl+±/0` font zoom.
+- **Automatic Update Notifications & One-Click Upgrade**: Quietly checks PyPI in the background on startup and displays a compact banner whenever a newer version is released, with one-click `pip install -U muxssh-desktop` + restart.
 - **Bilingual UI & 7 Terminal Themes**: Instant English / Simplified Chinese (`简体中文`) switching with Tokyo Night, Pure Black OLED, Dracula, Catppuccin Mocha, and Solarized themes.
 
 ---

@@ -732,4 +732,46 @@ def test_voice_api_endpoints(monkeypatch: pytest.MonkeyPatch) -> None:
         assert deleted.json()["voice_has_api_key"] is False
 
 
+def test_updater_version_compare_and_api(monkeypatch: pytest.MonkeyPatch) -> None:
+    import muxssh_desktop.updater as updater_mod
+    from muxssh_desktop.updater import is_newer_version, parse_version_tuple
+
+    assert parse_version_tuple("v1.2.3") == (1, 2, 3)
+    assert parse_version_tuple("1.0.0-b9") == (1, 0, 0)
+    assert is_newer_version("1.2.0", "1.1.1") is True
+    assert is_newer_version("1.10.0", "1.2.0") is True
+    assert is_newer_version("1.2.0", "1.2.0") is False
+    assert is_newer_version("1.1.9", "1.2.0") is False
+
+    with tempfile.TemporaryDirectory() as tmp:
+        app = create_app(data_dir=Path(tmp), auth_token="upd-tok", use_keyring=False)
+        client = TestClient(app)
+        headers = {"X-MuxSSH-Token": "upd-tok"}
+
+        monkeypatch.setattr(updater_mod, "fetch_latest_pypi_version", lambda: "9.9.9")
+        res = client.get("/api/update/status?force=1", headers=headers)
+        assert res.status_code == 200
+        st = res.json()
+        assert st["latest_version"] == "9.9.9"
+        assert st["update_available"] is True
+        assert st["error"] is None
+
+        monkeypatch.setattr(updater_mod, "fetch_latest_pypi_version", lambda: "1.2.0")
+        res2 = client.get("/api/update/status?force=1", headers=headers)
+        assert res2.status_code == 200
+        assert res2.json()["update_available"] is False
+
+        monkeypatch.setattr(updater_mod, "fetch_latest_pypi_version", lambda: None)
+        res3 = client.get("/api/update/status?force=1", headers=headers)
+        assert res3.status_code == 200
+        assert res3.json()["error"] == "unreachable"
+
+        monkeypatch.setattr(updater_mod.UpdateManager, "run_pip_upgrade", lambda self: (True, "Successfully installed muxssh-desktop-9.9.9"))
+        up = client.post("/api/update/upgrade", headers=headers)
+        assert up.status_code == 200
+        assert up.json()["ok"] is True
+        assert up.json()["can_restart"] is True
+
+
+
 

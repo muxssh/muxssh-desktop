@@ -35,6 +35,7 @@ from .models import (
 )
 from .ssh_manager import SessionManager
 from .storage import ConfigStore, CredentialVault, KeyVault
+from .updater import UpdateManager
 from .voice import (
     MAX_VOICE_BYTES,
     VOICE_API_KEY_ACCOUNT,
@@ -125,10 +126,16 @@ def create_app(
     key_vault = KeyVault(store)
     cred_vault = CredentialVault(use_keyring=use_keyring)
     manager = SessionManager(store=store, key_vault=key_vault, cred_vault=cred_vault)
+    update_manager = UpdateManager(current_version=__version__)
 
     @asynccontextmanager
     async def lifespan(_app: Starlette):
+        bg_task: asyncio.Task[Any] | None = None
+        if store.load_preferences().check_updates:
+            bg_task = asyncio.create_task(asyncio.to_thread(update_manager.check_now))
         yield
+        if bg_task is not None and not bg_task.done():
+            bg_task.cancel()
         await manager.shutdown_all()
 
     def _serialize_hosts() -> list[dict[str, Any]]:
@@ -179,6 +186,8 @@ def create_app(
                 "keyring_available": cred_vault.keyring_available,
                 "voice_has_api_key": cred_vault.has_saved_password(VOICE_API_KEY_ACCOUNT),
                 "voice_presets": VOICE_PRESETS,
+                "version": __version__,
+                "update_status": update_manager.cached_status(),
             }
         )
 
@@ -614,6 +623,26 @@ def create_app(
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
 
+    async def get_update_status(request: Request) -> JSONResponse:
+        force = request.query_params.get("force", "0") in ("1", "true", "yes")
+        status = await asyncio.to_thread(update_manager.check_now, force)
+        return JSONResponse(status)
+
+    async def perform_update_upgrade(_request: Request) -> JSONResponse:
+        ok, output = await asyncio.to_thread(update_manager.run_pip_upgrade)
+        return JSONResponse({"ok": ok, "output": output, "can_restart": ok})
+
+    async def restart_after_update(request: Request) -> JSONResponse:
+        try:
+            update_manager.spawn_restarted_instance(data_dir=data_dir)
+        except Exception as exc:
+            return JSONResponse({"ok": False, "error": str(exc)}, status_code=500)
+        srv = getattr(request.app.state, "uvicorn_server", None)
+        if srv is not None:
+            loop = asyncio.get_running_loop()
+            loop.call_later(0.25, setattr, srv, "should_exit", True)
+        return JSONResponse({"ok": True})
+
     async def session_ws(websocket: WebSocket) -> None:
         if not _is_valid_localhost_origin(websocket.headers.get("origin")):
             await websocket.close(code=4003)
@@ -729,6 +758,9 @@ def create_app(
         Route("/api/voice/api-key", set_voice_api_key, methods=["PUT"]),
         Route("/api/voice/api-key", delete_voice_api_key, methods=["DELETE"]),
         Route("/api/voice/transcribe", transcribe_voice, methods=["POST"]),
+        Route("/api/update/status", get_update_status, methods=["GET"]),
+        Route("/api/update/upgrade", perform_update_upgrade, methods=["POST"]),
+        Route("/api/update/restart", restart_after_update, methods=["POST"]),
         Route("/api/workspace-blueprint", clear_workspace_blueprint, methods=["DELETE"]),
         WebSocketRoute("/ws/sessions/{session_id}", session_ws),
         Mount("/static", app=StaticFiles(directory=str(STATIC_DIR)), name="static"),

@@ -3,15 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MuxSSH Desktop v1.1.1</title>
+  <title>MuxSSH Desktop v1.2.0</title>
   <meta name="theme-color" content="#0f1117" />
-  <link rel="icon" href="/favicon.ico?v=1.1.1" sizes="any" />
-  <link rel="icon" type="image/svg+xml" href="/static/icon.svg?v=1.1.1" />
-  <link rel="icon" type="image/png" sizes="32x32" href="/static/icon-32.png?v=1.1.1" />
-  <link rel="apple-touch-icon" sizes="192x192" href="/static/icon-192.png?v=1.1.1" />
-  <link rel="manifest" href="/static/manifest.webmanifest?v=1.1.1" />
+  <link rel="icon" href="/favicon.ico?v=1.2.0" sizes="any" />
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg?v=1.2.0" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/icon-32.png?v=1.2.0" />
+  <link rel="apple-touch-icon" sizes="192x192" href="/static/icon-192.png?v=1.2.0" />
+  <link rel="manifest" href="/static/manifest.webmanifest?v=1.2.0" />
   <link rel="stylesheet" href="/static/vendor/xterm.css" />
-  <link rel="stylesheet" href="/static/styles.css?v=1.1.1" />
+  <link rel="stylesheet" href="/static/styles.css?v=1.2.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -38,6 +38,16 @@
     </header>
 
     <main id="main-stage" class="main-stage">
+      <div id="update-banner" class="update-banner hidden">
+        <span id="update-banner-text"></span>
+        <div class="update-banner-actions">
+          <button id="btn-update-upgrade" class="pill-btn primary hidden"></button>
+          <button id="btn-update-restart" class="pill-btn primary hidden"></button>
+          <button id="btn-update-copy" class="pill-btn"></button>
+          <a id="btn-update-notes" class="pill-btn" href="https://github.com/muxssh/muxssh-desktop/releases/latest" target="_blank" rel="noopener noreferrer" style="text-decoration:none;"></a>
+          <button id="btn-update-dismiss" class="tab-close" title="Dismiss">&times;</button>
+        </div>
+      </div>
       <div id="session-banner" class="session-banner hidden">
         <span id="session-banner-text"></span>
         <div style="display:flex;gap:8px;align-items:center;">
@@ -104,7 +114,7 @@
   <script src="/static/vendor/addon-fit.js"></script>
   <script src="/static/vendor/addon-web-links.js"></script>
   <script src="/static/vendor/addon-search.js"></script>
-  <script charset="utf-8" src="/static/i18n.js?v=1.1.1"></script>
-  <script charset="utf-8" src="/static/app.js?v=1.1.1"></script>
+  <script charset="utf-8" src="/static/i18n.js?v=1.2.0"></script>
+  <script charset="utf-8" src="/static/app.js?v=1.2.0"></script>
 </body>
 </html>

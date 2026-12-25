@@ -205,6 +205,7 @@ class TerminalPreferences:
     voice_prompt: str = (
         "SSH, tmux, git, Python, Swift, Docker, ProxyJump, Codex, Claude Code, Linux, macOS, Windows"
     )
+    check_updates: bool = True
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> "TerminalPreferences":
@@ -269,6 +270,7 @@ class TerminalPreferences:
             voice_polish_enabled=bool(data.get("voice_polish_enabled", False)),
             voice_polish_model=voice_polish_model,
             voice_prompt=voice_prompt,
+            check_updates=bool(data.get("check_updates", True)),
         )
 
     def to_dict(self) -> dict[str, Any]:

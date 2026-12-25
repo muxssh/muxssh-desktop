@@ -22,6 +22,7 @@
       voice_polish_enabled: false,
       voice_polish_model: "Qwen/Qwen2.5-7B-Instruct",
       voice_prompt: "SSH, tmux, git, Python, Swift, Docker, ProxyJump, Codex, Claude Code, Linux, macOS, Windows",
+      check_updates: true,
     },
     themes: {},
     savedWorkspaceTabs: [],
@@ -40,6 +41,11 @@
     voiceHasApiKey: false,
     voicePresets: {},
     voiceStatus: "idle", // "idle" | "recording" | "transcribing"
+    appVersion: "1.2.0",
+    updateStatus: null,
+    updateDismissed: false,
+    updateUpgrading: false,
+    updateNeedsRestart: false,
     shownTofuKey: null,
     uploadingImage: false,
   };
@@ -196,6 +202,69 @@
     $("btn-banner-tofu").textContent = t("verifyFingerprint");
     $("btn-banner-password").textContent = t("enterPasswordPrompt");
     $("btn-banner-reconnect").textContent = t("reconnect");
+    renderUpdateBanner();
+  }
+
+  function renderUpdateBanner() {
+    const banner = $("update-banner");
+    if (!banner) return;
+    const st = state.updateStatus;
+    const show = !state.updateDismissed && st && (st.update_available || state.updateNeedsRestart);
+    banner.classList.toggle("hidden", !show);
+    if (!show) return;
+
+    const latest = st.latest_version || "";
+    const current = st.current_version || state.appVersion;
+    const txt = $("update-banner-text");
+    const btnUpgrade = $("btn-update-upgrade");
+    const btnRestart = $("btn-update-restart");
+    const btnCopy = $("btn-update-copy");
+    const btnNotes = $("btn-update-notes");
+
+    btnCopy.textContent = t("updateCopyCmd");
+    btnNotes.textContent = t("updateReleaseNotes");
+    btnNotes.href = st.release_url || "https://github.com/muxssh/muxssh-desktop/releases/latest";
+
+    if (state.updateNeedsRestart) {
+      txt.textContent = t("updateUpgradedPrompt", { latest });
+      btnUpgrade.classList.add("hidden");
+      btnRestart.classList.remove("hidden");
+      btnRestart.textContent = t("updateRestartNow");
+      btnCopy.classList.add("hidden");
+    } else {
+      txt.textContent = t("updateAvailableText", { latest, current });
+      btnRestart.classList.add("hidden");
+      btnCopy.classList.remove("hidden");
+      if (st.can_self_upgrade) {
+        btnUpgrade.classList.remove("hidden");
+        btnUpgrade.disabled = state.updateUpgrading;
+        btnUpgrade.textContent = state.updateUpgrading ? t("updateUpgrading") : t("updateUpgradeNow");
+      } else {
+        btnUpgrade.classList.add("hidden");
+      }
+    }
+  }
+
+  async function checkForUpdates(force = false, showFeedback = false) {
+    try {
+      const st = await api(`/api/update/status${force ? "?force=1" : ""}`);
+      state.updateStatus = st;
+      if (st.update_available) {
+        state.updateDismissed = false;
+      }
+      renderUpdateBanner();
+      if (showFeedback) {
+        if (st.error) {
+          showToast(t("updateCheckFailed"));
+        } else if (st.update_available) {
+          showToast(t("updateAvailableText", { latest: st.latest_version, current: st.current_version }));
+        } else {
+          showToast(t("updateUpToDate", { version: st.current_version }));
+        }
+      }
+    } catch (_) {
+      if (showFeedback) showToast(t("updateCheckFailed"));
+    }
   }
 
   function applyPreferencesToTerminals() {
@@ -2277,6 +2346,11 @@
             <input id="st-voice-prompt" type="text" value="${escapeHtml(p.voice_prompt || "")}" />
           </div>
         </div>
+        <div class="settings-section-divider">
+          <span>${escapeHtml(t("updateCurrentVersion", { version: state.appVersion }))}</span>
+          <button id="st-check-update" type="button" class="pill-btn">${escapeHtml(t("updateCheckNow"))}</button>
+        </div>
+        <label class="check-row"><input id="st-check-updates" type="checkbox" ${p.check_updates !== false ? "checked" : ""} /> ${escapeHtml(t("updateCheckLabel"))}</label>
         <div class="companion-card">
           <div class="companion-card-body">
             <div class="companion-card-title">${escapeHtml(t("iosAppTitle"))}</div>
@@ -2320,6 +2394,7 @@
         voice_polish_enabled: $("st-voice-polish").checked,
         voice_polish_model: $("st-voice-polish-model").value.trim(),
         voice_prompt: $("st-voice-prompt").value.trim(),
+        check_updates: $("st-check-updates").checked,
       });
     };
 
@@ -2347,6 +2422,15 @@
     $("st-voice-polish").onchange = onFieldChange;
     $("st-voice-polish-model").onchange = onFieldChange;
     $("st-voice-prompt").onchange = onFieldChange;
+    $("st-check-updates").onchange = onFieldChange;
+    $("st-check-update").onclick = async () => {
+      const btn = $("st-check-update");
+      btn.disabled = true;
+      btn.textContent = t("updateChecking");
+      await checkForUpdates(true, true);
+      btn.disabled = false;
+      btn.textContent = t("updateCheckNow");
+    };
     $("st-voice-save-key").onclick = async () => {
       const key = $("st-voice-key").value.trim();
       if (!key) return;
@@ -3273,6 +3357,46 @@
       if (active) openPasswordPromptModal(active);
     };
 
+    $("btn-update-dismiss").onclick = () => {
+      state.updateDismissed = true;
+      renderUpdateBanner();
+    };
+    $("btn-update-copy").onclick = async () => {
+      const cmd = (state.updateStatus && state.updateStatus.install_command) || "pip install -U muxssh-desktop";
+      const ok = await copyTextToClipboard(cmd);
+      if (ok) showToast(t("updateCopiedCmd"));
+    };
+    $("btn-update-upgrade").onclick = async () => {
+      if (state.updateUpgrading) return;
+      state.updateUpgrading = true;
+      renderUpdateBanner();
+      try {
+        const res = await api("/api/update/upgrade", { method: "POST" });
+        if (res && res.ok) {
+          state.updateNeedsRestart = true;
+          showToast(t("updateUpgradedPrompt", { latest: (state.updateStatus && state.updateStatus.latest_version) || "" }));
+        } else {
+          showToast(t("updateFailed", { error: (res && res.output) || "pip error" }));
+        }
+      } catch (err) {
+        showToast(t("updateFailed", { error: err.message || err }));
+      } finally {
+        state.updateUpgrading = false;
+        renderUpdateBanner();
+      }
+    };
+    $("btn-update-restart").onclick = async () => {
+      $("btn-update-restart").disabled = true;
+      showToast(t("updateRestarting"));
+      try {
+        await api("/api/update/restart", { method: "POST" });
+        setTimeout(() => window.close(), 900);
+      } catch (err) {
+        $("btn-update-restart").disabled = false;
+        showToast(err.message || err);
+      }
+    };
+
     document.addEventListener("click", (e) => {
       if (!$("tab-context-menu").contains(e.target)) {
         hideContextMenu();
@@ -3406,12 +3530,21 @@
       state.keyringAvailable = !!data.keyring_available;
       state.voiceHasApiKey = !!data.voice_has_api_key;
       state.voicePresets = data.voice_presets || {};
+      state.appVersion = data.version || state.appVersion;
+      state.updateStatus = data.update_status || null;
       if (state.sessions.length) {
         state.activeSessionId = state.sessions[0].id;
       }
       applyLocalizationAndStaticLabels();
       renderTabs();
       renderActiveStage();
+      if (state.preferences.check_updates !== false) {
+        if (state.updateStatus && state.updateStatus.update_available) {
+          renderUpdateBanner();
+        } else {
+          setTimeout(() => checkForUpdates(false, false), 1800);
+        }
+      }
     } catch (err) {
       showToast(err.message);
     }
