@@ -708,6 +708,51 @@ html, body {
   text-decoration: none;
 }
 
+@keyframes voicePulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55); }
+  50% { box-shadow: 0 0 0 5px rgba(239, 68, 68, 0); }
+}
+
+.pill-btn.voice-recording {
+  background: rgba(239, 68, 68, 0.2);
+  border-color: #ef4444;
+  color: #fca5a5;
+  animation: voicePulse 1.2s ease-in-out infinite;
+  font-variant-numeric: tabular-nums;
+}
+
+.pill-btn.voice-busy {
+  opacity: 0.72;
+  cursor: wait;
+}
+
+.settings-section-divider {
+  margin: 14px 0 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.voice-key-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+}
+
+.voice-key-badge.saved {
+  color: #34d399;
+  border-color: rgba(52, 211, 153, 0.45);
+  background: rgba(16, 185, 129, 0.12);
+}
+
 .drop-overlay {
   position: absolute;
   inset: 10px;

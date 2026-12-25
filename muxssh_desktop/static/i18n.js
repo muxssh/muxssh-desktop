@@ -190,7 +190,30 @@
     "iosAppDesc": "Continue the same tmux sessions on the go with Face ID hardware keys and AI screenshot upload.",
     "iosAppLink": "App Store →",
     "welcomeIosHint": "On the go?",
-    "welcomeIosCta": "Continue your tmux sessions on iPhone (App Store)"
+    "welcomeIosCta": "Continue your tmux sessions on iPhone (App Store)",
+    "voice": "Voice",
+    "voiceTooltip": "Voice dictation into active terminal (Alt+V to start/stop, Esc to cancel)",
+    "voiceRecording": "● {sec}",
+    "voiceTranscribing": "Transcribing…",
+    "voiceInserted": "Voice text inserted",
+    "voiceEmpty": "No speech detected.",
+    "voiceFailed": "Voice input failed: {error}",
+    "voiceNeedKey": "Please configure your Voice API key in Settings first.",
+    "voiceMicDenied": "Microphone access denied or unavailable.",
+    "voiceCancelled": "Voice recording cancelled",
+    "voiceSectionTitle": "AI Voice Input (BYOK)",
+    "voiceProviderLabel": "Provider Preset",
+    "voiceBaseUrlLabel": "API Base URL",
+    "voiceModelLabel": "STT Model",
+    "voiceApiKeyLabel": "API Key (stored in OS Keyring)",
+    "voiceApiKeyPlaceholder": "sk-… (never sent anywhere except your configured URL)",
+    "voiceApiKeySaved": "Saved in Keyring",
+    "voiceApiKeyNotSet": "Not set",
+    "voiceSaveKey": "Save Key",
+    "voiceClearKey": "Clear Key",
+    "voicePolishLabel": "AI polish (remove fillers & fix CLI terms)",
+    "voicePolishModelLabel": "Polish Model",
+    "voicePromptLabel": "Developer Hotwords / Prompt"
   };
 
   const ZH = {
@@ -384,7 +407,30 @@
     "iosAppDesc": "出门在外用 iPhone 无缝接管同一个 tmux 会话，支持面容 ID 安全芯片密钥与截图直传 AI 终端。",
     "iosAppLink": "前往 App Store →",
     "welcomeIosHint": "出门在外？",
-    "welcomeIosCta": "用 iPhone 接管同一个 tmux 会话（App Store）"
+    "welcomeIosCta": "用 iPhone 接管同一个 tmux 会话（App Store）",
+    "voice": "语音",
+    "voiceTooltip": "语音输入到当前终端（Alt+V 开始/结束，Esc 取消）",
+    "voiceRecording": "● {sec}",
+    "voiceTranscribing": "识别中…",
+    "voiceInserted": "已填入语音识别文本",
+    "voiceEmpty": "未识别到有效语音。",
+    "voiceFailed": "语音识别失败：{error}",
+    "voiceNeedKey": "请先在「设置 → AI 语音输入」中填写 API Key。",
+    "voiceMicDenied": "无法访问麦克风，请检查系统或浏览器权限。",
+    "voiceCancelled": "已取消录音",
+    "voiceSectionTitle": "AI 语音输入（自带 Key / BYOK）",
+    "voiceProviderLabel": "服务预设",
+    "voiceBaseUrlLabel": "API 地址（Base URL）",
+    "voiceModelLabel": "语音模型",
+    "voiceApiKeyLabel": "API Key（加密存系统凭据库）",
+    "voiceApiKeyPlaceholder": "sk-…（仅用于直连你填写的接口）",
+    "voiceApiKeySaved": "已保存",
+    "voiceApiKeyNotSet": "未配置",
+    "voiceSaveKey": "保存 Key",
+    "voiceClearKey": "清除 Key",
+    "voicePolishLabel": "AI 口语整理与技术词纠偏（去口癖）",
+    "voicePolishModelLabel": "整理模型",
+    "voicePromptLabel": "开发者热词提示（Prompt）"
   };
 
   function resolveLang(setting) {

@@ -197,6 +197,14 @@ class TerminalPreferences:
     layout_mode: str = "1x1"  # "1x1" | "1x2" | "2x1" | "2x2"
     copy_on_select: bool = True
     right_click_paste: bool = True
+    voice_provider: str = "siliconflow"  # "siliconflow" | "openai" | "groq" | "custom"
+    voice_base_url: str = "https://api.siliconflow.cn/v1"
+    voice_model: str = "FunAudioLLM/SenseVoiceSmall"
+    voice_polish_enabled: bool = False
+    voice_polish_model: str = "Qwen/Qwen2.5-7B-Instruct"
+    voice_prompt: str = (
+        "SSH, tmux, git, Python, Swift, Docker, ProxyJump, Codex, Claude Code, Linux, macOS, Windows"
+    )
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> "TerminalPreferences":
@@ -232,6 +240,18 @@ class TerminalPreferences:
         layout_mode = str(data.get("layout_mode", "1x1"))
         if layout_mode not in ("1x1", "1x2", "2x1", "2x2"):
             layout_mode = "1x1"
+        voice_provider = str(data.get("voice_provider", "siliconflow"))
+        if voice_provider not in ("siliconflow", "openai", "groq", "custom"):
+            voice_provider = "siliconflow"
+        voice_base_url = str(data.get("voice_base_url", "https://api.siliconflow.cn/v1")).strip() or "https://api.siliconflow.cn/v1"
+        voice_model = str(data.get("voice_model", "FunAudioLLM/SenseVoiceSmall")).strip() or "FunAudioLLM/SenseVoiceSmall"
+        voice_polish_model = str(data.get("voice_polish_model", "Qwen/Qwen2.5-7B-Instruct")).strip()
+        voice_prompt = str(
+            data.get(
+                "voice_prompt",
+                "SSH, tmux, git, Python, Swift, Docker, ProxyJump, Codex, Claude Code, Linux, macOS, Windows",
+            )
+        )
         return cls(
             theme_id=theme_id,
             font_size=font_size,
@@ -243,6 +263,12 @@ class TerminalPreferences:
             layout_mode=layout_mode,
             copy_on_select=bool(data.get("copy_on_select", True)),
             right_click_paste=bool(data.get("right_click_paste", True)),
+            voice_provider=voice_provider,
+            voice_base_url=voice_base_url,
+            voice_model=voice_model,
+            voice_polish_enabled=bool(data.get("voice_polish_enabled", False)),
+            voice_polish_model=voice_polish_model,
+            voice_prompt=voice_prompt,
         )
 
     def to_dict(self) -> dict[str, Any]:

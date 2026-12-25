@@ -16,6 +16,12 @@
       layout_mode: "1x1",
       copy_on_select: true,
       right_click_paste: true,
+      voice_provider: "siliconflow",
+      voice_base_url: "https://api.siliconflow.cn/v1",
+      voice_model: "FunAudioLLM/SenseVoiceSmall",
+      voice_polish_enabled: false,
+      voice_polish_model: "Qwen/Qwen2.5-7B-Instruct",
+      voice_prompt: "SSH, tmux, git, Python, Swift, Docker, ProxyJump, Codex, Claude Code, Linux, macOS, Windows",
     },
     themes: {},
     savedWorkspaceTabs: [],
@@ -31,6 +37,9 @@
     historyPanelSessionId: null,
     tmuxCopyModeActiveSid: null,
     keyringAvailable: false,
+    voiceHasApiKey: false,
+    voicePresets: {},
+    voiceStatus: "idle", // "idle" | "recording" | "transcribing"
     shownTofuKey: null,
     uploadingImage: false,
   };
@@ -153,6 +162,8 @@
     $("search-input").placeholder = t("searchPlaceholder");
     $("btn-upload-image").textContent = t("uploadImage");
     $("btn-upload-image").title = t("uploadImageTooltip");
+    updateVoiceButtonUI();
+    $("btn-voice").title = t("voiceTooltip");
     $("btn-snippets").textContent = t("snippets");
     $("btn-tmux").textContent = t("tmux");
     $("btn-keys").textContent = t("keys");
@@ -2219,6 +2230,50 @@
           <label>${escapeHtml(t("themeLabel"))}</label>
           <div class="theme-grid">${themeCards}</div>
         </div>
+        <div class="settings-section-divider" id="voice-settings-section">
+          <span>${escapeHtml(t("voiceSectionTitle"))}</span>
+          <span id="st-voice-key-badge" class="voice-key-badge ${state.voiceHasApiKey ? "saved" : ""}">${escapeHtml(state.voiceHasApiKey ? t("voiceApiKeySaved") : t("voiceApiKeyNotSet"))}</span>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label>${escapeHtml(t("voiceProviderLabel"))}</label>
+            <select id="st-voice-provider">
+              ${Object.values(state.voicePresets || {})
+                .map(
+                  (vp) =>
+                    `<option value="${escapeHtml(vp.id)}" ${p.voice_provider === vp.id ? "selected" : ""}>${escapeHtml(vp.label)}</option>`
+                )
+                .join("")}
+            </select>
+          </div>
+          <div class="field">
+            <label>${escapeHtml(t("voiceModelLabel"))}</label>
+            <input id="st-voice-model" type="text" value="${escapeHtml(p.voice_model || "")}" />
+          </div>
+        </div>
+        <div class="field">
+          <label>${escapeHtml(t("voiceBaseUrlLabel"))}</label>
+          <input id="st-voice-url" type="text" value="${escapeHtml(p.voice_base_url || "")}" />
+        </div>
+        <div class="field">
+          <label>${escapeHtml(t("voiceApiKeyLabel"))}</label>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <input id="st-voice-key" type="password" autocomplete="off" placeholder="${escapeHtml(t("voiceApiKeyPlaceholder"))}" style="flex:1;" />
+            <button id="st-voice-save-key" type="button" class="pill-btn primary">${escapeHtml(t("voiceSaveKey"))}</button>
+            <button id="st-voice-clear-key" type="button" class="pill-btn ${state.voiceHasApiKey ? "" : "hidden"}">${escapeHtml(t("voiceClearKey"))}</button>
+          </div>
+        </div>
+        <label class="check-row"><input id="st-voice-polish" type="checkbox" ${p.voice_polish_enabled ? "checked" : ""} /> ${escapeHtml(t("voicePolishLabel"))}</label>
+        <div class="field-row">
+          <div class="field">
+            <label>${escapeHtml(t("voicePolishModelLabel"))}</label>
+            <input id="st-voice-polish-model" type="text" value="${escapeHtml(p.voice_polish_model || "")}" />
+          </div>
+          <div class="field">
+            <label>${escapeHtml(t("voicePromptLabel"))}</label>
+            <input id="st-voice-prompt" type="text" value="${escapeHtml(p.voice_prompt || "")}" />
+          </div>
+        </div>
         <div class="companion-card">
           <div class="companion-card-body">
             <div class="companion-card-title">${escapeHtml(t("iosAppTitle"))}</div>
@@ -2256,6 +2311,12 @@
         keep_alive_seconds: Number($("st-ka").value),
         copy_on_select: $("st-copy-sel").checked,
         right_click_paste: $("st-rc-paste").checked,
+        voice_provider: $("st-voice-provider").value,
+        voice_base_url: $("st-voice-url").value.trim(),
+        voice_model: $("st-voice-model").value.trim(),
+        voice_polish_enabled: $("st-voice-polish").checked,
+        voice_polish_model: $("st-voice-polish-model").value.trim(),
+        voice_prompt: $("st-voice-prompt").value.trim(),
       });
     };
 
@@ -2269,6 +2330,49 @@
     $("st-ka").onchange = onFieldChange;
     $("st-copy-sel").onchange = onFieldChange;
     $("st-rc-paste").onchange = onFieldChange;
+    $("st-voice-provider").onchange = async () => {
+      const preset = (state.voicePresets || {})[$("st-voice-provider").value];
+      if (preset) {
+        $("st-voice-url").value = preset.base_url;
+        $("st-voice-model").value = preset.model;
+        $("st-voice-polish-model").value = preset.polish_model || "";
+      }
+      await onFieldChange();
+    };
+    $("st-voice-url").onchange = onFieldChange;
+    $("st-voice-model").onchange = onFieldChange;
+    $("st-voice-polish").onchange = onFieldChange;
+    $("st-voice-polish-model").onchange = onFieldChange;
+    $("st-voice-prompt").onchange = onFieldChange;
+    $("st-voice-save-key").onclick = async () => {
+      const key = $("st-voice-key").value.trim();
+      if (!key) return;
+      try {
+        const res = await api("/api/voice/api-key", { method: "PUT", json: { api_key: key } });
+        state.voiceHasApiKey = !!res.voice_has_api_key;
+        $("st-voice-key").value = "";
+        const badge = $("st-voice-key-badge");
+        badge.textContent = t("voiceApiKeySaved");
+        badge.classList.add("saved");
+        $("st-voice-clear-key").classList.remove("hidden");
+        showToast(t("settingsSaved"));
+      } catch (err) {
+        showToast(err.message);
+      }
+    };
+    $("st-voice-clear-key").onclick = async () => {
+      try {
+        await api("/api/voice/api-key", { method: "DELETE" });
+        state.voiceHasApiKey = false;
+        const badge = $("st-voice-key-badge");
+        badge.textContent = t("voiceApiKeyNotSet");
+        badge.classList.remove("saved");
+        $("st-voice-clear-key").classList.add("hidden");
+        showToast(t("settingsSaved"));
+      } catch (err) {
+        showToast(err.message);
+      }
+    };
     $("st-shutdown").onclick = async () => {
       if (!window.confirm(t("shutdownConfirm"))) return;
       try {
@@ -2280,6 +2384,243 @@
       }
     };
     $("st-done").onclick = closeModal;
+  }
+
+  // --- AI Voice Input (16kHz mono PCM WAV -> /api/voice/transcribe) ---
+
+  let voiceRecCtx = null;
+  let voiceRecStream = null;
+  let voiceRecProcessor = null;
+  let voiceRecSource = null;
+  let voiceRecChunks = [];
+  let voiceRecSampleRate = 16000;
+  let voiceRecStartMs = 0;
+  let voiceRecTimer = null;
+  let voiceTargetSessionId = null;
+
+  function formatVoiceElapsed(ms) {
+    const sec = Math.max(0, Math.floor(ms / 1000));
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${m}:${String(s).padStart(2, "0")}`;
+  }
+
+  function updateVoiceButtonUI() {
+    const btn = $("btn-voice");
+    if (!btn) return;
+    btn.classList.remove("voice-recording", "voice-busy");
+    if (state.voiceStatus === "recording") {
+      btn.classList.add("voice-recording");
+      btn.textContent = t("voiceRecording", { sec: formatVoiceElapsed(Date.now() - voiceRecStartMs) });
+    } else if (state.voiceStatus === "transcribing") {
+      btn.classList.add("voice-busy");
+      btn.textContent = t("voiceTranscribing");
+    } else {
+      btn.textContent = t("voice");
+    }
+  }
+
+  function cleanupVoiceRecorder() {
+    clearInterval(voiceRecTimer);
+    voiceRecTimer = null;
+    try { if (voiceRecProcessor) voiceRecProcessor.disconnect(); } catch (_) {}
+    try { if (voiceRecSource) voiceRecSource.disconnect(); } catch (_) {}
+    voiceRecProcessor = null;
+    voiceRecSource = null;
+    if (voiceRecStream) {
+      try { voiceRecStream.getTracks().forEach((tr) => tr.stop()); } catch (_) {}
+      voiceRecStream = null;
+    }
+    if (voiceRecCtx) {
+      try { voiceRecCtx.close(); } catch (_) {}
+      voiceRecCtx = null;
+    }
+  }
+
+  function encodeWav16k(chunks, srcSampleRate) {
+    let totalLen = 0;
+    for (const c of chunks) totalLen += c.length;
+    const merged = new Float32Array(totalLen);
+    let offset = 0;
+    for (const c of chunks) {
+      merged.set(c, offset);
+      offset += c.length;
+    }
+    const targetRate = 16000;
+    let samples = merged;
+    if (srcSampleRate > targetRate) {
+      const ratio = srcSampleRate / targetRate;
+      const outLen = Math.max(1, Math.floor(merged.length / ratio));
+      samples = new Float32Array(outLen);
+      for (let i = 0; i < outLen; i++) {
+        const start = Math.floor(i * ratio);
+        const end = Math.min(merged.length, Math.floor((i + 1) * ratio));
+        let sum = 0;
+        let count = 0;
+        for (let j = start; j < end; j++) {
+          sum += merged[j];
+          count++;
+        }
+        samples[i] = count > 0 ? sum / count : merged[start];
+      }
+    }
+    const outRate = srcSampleRate > targetRate ? targetRate : srcSampleRate;
+    const buf = new ArrayBuffer(44 + samples.length * 2);
+    const view = new DataView(buf);
+    const writeStr = (pos, s) => {
+      for (let i = 0; i < s.length; i++) view.setUint8(pos + i, s.charCodeAt(i));
+    };
+    writeStr(0, "RIFF");
+    view.setUint32(4, 36 + samples.length * 2, true);
+    writeStr(8, "WAVE");
+    writeStr(12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true); // PCM
+    view.setUint16(22, 1, true); // mono
+    view.setUint32(24, outRate, true);
+    view.setUint32(28, outRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, "data");
+    view.setUint32(40, samples.length * 2, true);
+    let pos = 44;
+    for (let i = 0; i < samples.length; i++) {
+      const s = Math.max(-1, Math.min(1, samples[i]));
+      view.setInt16(pos, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+      pos += 2;
+    }
+    return new Blob([buf], { type: "audio/wav" });
+  }
+
+  function cancelVoiceRecording() {
+    if (state.voiceStatus !== "recording") return;
+    cleanupVoiceRecorder();
+    voiceRecChunks = [];
+    voiceTargetSessionId = null;
+    state.voiceStatus = "idle";
+    updateVoiceButtonUI();
+    showToast(t("voiceCancelled"));
+  }
+
+  async function startVoiceRecording() {
+    const active = getActiveSession();
+    if (!active || active.state !== "live") {
+      showToast(t("notConnected"));
+      return;
+    }
+    if (state.preferences.voice_provider !== "custom" && !state.voiceHasApiKey) {
+      showToast(t("voiceNeedKey"));
+      openSettingsModal();
+      const sec = $("voice-settings-section");
+      if (sec) sec.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showToast(t("voiceMicDenied"));
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+      });
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioCtx();
+      const source = ctx.createMediaStreamSource(stream);
+      const processor = ctx.createScriptProcessor(4096, 1, 1);
+      voiceRecChunks = [];
+      voiceRecSampleRate = ctx.sampleRate || 16000;
+      processor.onaudioprocess = (ev) => {
+        const ch = ev.inputBuffer.getChannelData(0);
+        voiceRecChunks.push(new Float32Array(ch));
+      };
+      source.connect(processor);
+      processor.connect(ctx.destination);
+
+      voiceRecStream = stream;
+      voiceRecCtx = ctx;
+      voiceRecSource = source;
+      voiceRecProcessor = processor;
+      voiceTargetSessionId = active.id;
+      voiceRecStartMs = Date.now();
+      state.voiceStatus = "recording";
+      updateVoiceButtonUI();
+      voiceRecTimer = setInterval(updateVoiceButtonUI, 250);
+    } catch (_) {
+      cleanupVoiceRecorder();
+      state.voiceStatus = "idle";
+      updateVoiceButtonUI();
+      showToast(t("voiceMicDenied"));
+    }
+  }
+
+  async function stopVoiceRecordingAndTranscribe() {
+    if (state.voiceStatus !== "recording") return;
+    const chunks = voiceRecChunks;
+    const srcRate = voiceRecSampleRate;
+    const targetSid = voiceTargetSessionId || state.activeSessionId;
+    cleanupVoiceRecorder();
+    voiceRecChunks = [];
+    voiceTargetSessionId = null;
+
+    if (!chunks.length) {
+      state.voiceStatus = "idle";
+      updateVoiceButtonUI();
+      showToast(t("voiceEmpty"));
+      return;
+    }
+
+    const wavBlob = encodeWav16k(chunks, srcRate);
+    state.voiceStatus = "transcribing";
+    updateVoiceButtonUI();
+    try {
+      const resp = await fetch("/api/voice/transcribe", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "audio/wav",
+          "X-Audio-Filename": "voice.wav",
+        },
+        body: wavBlob,
+      });
+      const payload = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        if (payload && payload.code === "VOICE_KEY_MISSING") {
+          showToast(t("voiceNeedKey"));
+          openSettingsModal();
+          const sec = $("voice-settings-section");
+          if (sec) sec.scrollIntoView({ behavior: "smooth", block: "center" });
+          return;
+        }
+        throw new Error(payload.error || `HTTP ${resp.status}`);
+      }
+      const text = (payload.text || "").trim();
+      if (!text) {
+        showToast(t("voiceEmpty"));
+        return;
+      }
+      const rt = runtimes.get(targetSid);
+      if (rt && rt.ws && rt.ws.readyState === WebSocket.OPEN) {
+        rt.ws.send(JSON.stringify({ type: "input", data: text }));
+        rt.term.focus();
+        showToast(t("voiceInserted"));
+      } else {
+        showToast(t("notConnected"));
+      }
+    } catch (err) {
+      showToast(t("voiceFailed", { error: err.message || err }));
+    } finally {
+      state.voiceStatus = "idle";
+      updateVoiceButtonUI();
+    }
+  }
+
+  function toggleVoiceRecording() {
+    if (state.voiceStatus === "transcribing") return;
+    if (state.voiceStatus === "recording") {
+      stopVoiceRecordingAndTranscribe();
+    } else {
+      startVoiceRecording();
+    }
   }
 
   // --- Terminal Search Bar ---
@@ -2884,6 +3225,7 @@
       }
     };
     $("btn-snippets").onclick = openSnippetsModal;
+    $("btn-voice").onclick = toggleVoiceRecording;
     $("btn-tmux").onclick = openTmuxModal;
     $("btn-keys").onclick = openKeyManagerModal;
     $("btn-settings").onclick = openSettingsModal;
@@ -2938,6 +3280,11 @@
       if ($("modal-backdrop").classList.contains("open")) return;
       const key = e.key ? e.key.toLowerCase() : "";
       const code = e.code || "";
+      if (key === "escape" && state.voiceStatus === "recording") {
+        e.preventDefault();
+        cancelVoiceRecording();
+        return;
+      }
       if ((e.ctrlKey && e.shiftKey && key === "f") || (e.metaKey && !e.ctrlKey && key === "f")) {
         e.preventDefault();
         openSearchBar();
@@ -2961,6 +3308,11 @@
         }
       }
       if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        if (code === "KeyV" || key === "v") {
+          e.preventDefault();
+          toggleVoiceRecording();
+          return;
+        }
         if (code === "KeyZ" || key === "z") {
           e.preventDefault();
           toggleQuickZoom();
@@ -3049,6 +3401,8 @@
       state.savedWorkspaceTabs = data.saved_workspace_tabs || [];
       state.sessions = data.sessions || [];
       state.keyringAvailable = !!data.keyring_available;
+      state.voiceHasApiKey = !!data.voice_has_api_key;
+      state.voicePresets = data.voice_presets || {};
       if (state.sessions.length) {
         state.activeSessionId = state.sessions[0].id;
       }

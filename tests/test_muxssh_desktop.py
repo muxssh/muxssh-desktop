@@ -636,3 +636,100 @@ def test_asyncssh_connect_disables_ssh_config_parsing(monkeypatch: pytest.Monkey
     assert all(kw.get("known_hosts") == () for kw in seen_kwargs)
 
 
+def test_voice_helpers_and_preferences_roundtrip() -> None:
+    from muxssh_desktop.voice import build_multipart_form, strip_stt_tags
+
+    assert strip_stt_tags("<|zh|><|NEUTRAL|><|Speech|>查看 git status<|end|>") == "查看 git status"
+    assert strip_stt_tags("  hello tmux  ") == "hello tmux"
+
+    body, ct = build_multipart_form(
+        [("model", "FunAudioLLM/SenseVoiceSmall"), ("prompt", "tmux, git")],
+        ("file", "voice.wav", "audio/wav", b"RIFF0000WAVE"),
+    )
+    assert ct.startswith("multipart/form-data; boundary=")
+    assert b'name="model"' in body
+    assert b"FunAudioLLM/SenseVoiceSmall" in body
+    assert b'filename="voice.wav"' in body
+    assert b"RIFF0000WAVE" in body
+
+    prefs = TerminalPreferences.from_dict(
+        {
+            "voice_provider": "openai",
+            "voice_base_url": "https://api.openai.com/v1",
+            "voice_model": "gpt-4o-mini-transcribe",
+            "voice_polish_enabled": True,
+            "voice_polish_model": "gpt-4o-mini",
+            "voice_prompt": "Swift, Codex",
+        }
+    )
+    assert prefs.voice_provider == "openai"
+    assert prefs.voice_polish_enabled is True
+    assert TerminalPreferences.from_dict(prefs.to_dict()).voice_model == "gpt-4o-mini-transcribe"
+    assert TerminalPreferences.from_dict({"voice_provider": "invalid"}).voice_provider == "siliconflow"
+
+
+def test_voice_api_endpoints(monkeypatch: pytest.MonkeyPatch) -> None:
+    import muxssh_desktop.server as server_mod
+
+    with tempfile.TemporaryDirectory() as tmp:
+        app = create_app(data_dir=Path(tmp), auth_token="voice-tok", use_keyring=False)
+        client = TestClient(app)
+        headers = {"X-MuxSSH-Token": "voice-tok"}
+
+        boot = client.get("/api/bootstrap", headers=headers)
+        assert boot.status_code == 200
+        assert boot.json()["voice_has_api_key"] is False
+        assert "siliconflow" in boot.json()["voice_presets"]
+
+        missing = client.post(
+            "/api/voice/transcribe",
+            headers={**headers, "Content-Type": "audio/wav"},
+            content=b"\x00" * 128,
+        )
+        assert missing.status_code == 400
+        assert missing.json()["code"] == "VOICE_KEY_MISSING"
+
+        saved = client.put("/api/voice/api-key", headers=headers, json={"api_key": "sk-test-123"})
+        assert saved.status_code == 200
+        assert saved.json()["voice_has_api_key"] is True
+
+        captured: dict[str, object] = {}
+
+        def _fake_transcribe(data, filename, content_type, **kwargs):
+            captured["len"] = len(data)
+            captured["model"] = kwargs["model"]
+            captured["api_key"] = kwargs["api_key"]
+            return "<|zh|>嗯帮我查一下 tee mux 状态"
+
+        def _fake_polish(raw_text, **kwargs):
+            captured["polish_model"] = kwargs["polish_model"]
+            return "帮我查一下 tmux 状态", True
+
+        monkeypatch.setattr(server_mod, "transcribe_audio", _fake_transcribe)
+        monkeypatch.setattr(server_mod, "polish_transcript", _fake_polish)
+
+        client.put(
+            "/api/preferences",
+            headers=headers,
+            json={"voice_polish_enabled": True, "voice_polish_model": "Qwen/Qwen2.5-7B-Instruct"},
+        )
+        res = client.post(
+            "/api/voice/transcribe",
+            headers={**headers, "Content-Type": "audio/wav", "X-Audio-Filename": "voice.wav"},
+            content=b"\x00" * 200,
+        )
+        assert res.status_code == 200
+        assert res.json() == {
+            "text": "帮我查一下 tmux 状态",
+            "raw_text": "<|zh|>嗯帮我查一下 tee mux 状态",
+            "polished": True,
+        }
+        assert captured["api_key"] == "sk-test-123"
+        assert captured["polish_model"] == "Qwen/Qwen2.5-7B-Instruct"
+
+        deleted = client.delete("/api/voice/api-key", headers=headers)
+        assert deleted.status_code == 200
+        assert deleted.json()["voice_has_api_key"] is False
+
+
+

@@ -45,6 +45,9 @@ python muxssh.py
 
 - **Zero-`.exe` Policy Friendly**: Pure Python + standard browser `--app` window; works even on corporate Windows machines where custom `.exe` executables are blocked by security policy.
 - **Multi-Tab & Split-Pane Grid (`1×1`, `1×2`, `2×1`, `2×2`)**: Monitor up to 4 concurrent `tmux` / SSH panes side-by-side (`Alt+1..4` to focus, `Alt+Z` to quick-zoom a pane), drag tabs to reorder, and restore your workspace in one click.
+- **AI Voice Input (`Alt+V`, BYOK)**:
+  - Press **`Alt+V`** or click **Voice** to record via browser microphone (zero `PyAudio` / `ffmpeg` / `.exe` required), transcribe via SiliconFlow (`FunAudioLLM/SenseVoiceSmall`), OpenAI, Groq, or your own local Whisper server, and optionally polish filler words & CLI terminology (`tmux`, `git`, `ProxyJump`, `Codex`, etc.).
+  - API keys are stored strictly in your OS Keyring (`Windows Credential Manager` / `macOS Keychain`).
 - **Screenshot & Image Upload for AI CLIs**:
   - Press **`Ctrl+V` / `Cmd+V`** with a screenshot in your clipboard, **drag & drop** 1–4 images onto the terminal, or click **Image**.
   - Compresses locally in-browser, streams over your active SSH connection (including ProxyJump) to `/tmp/muxssh-<uid>/img-...`, and inserts the remote path(s) straight into your CLI prompt.

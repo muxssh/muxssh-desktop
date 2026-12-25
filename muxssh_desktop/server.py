@@ -35,6 +35,13 @@ from .models import (
 )
 from .ssh_manager import SessionManager
 from .storage import ConfigStore, CredentialVault, KeyVault
+from .voice import (
+    MAX_VOICE_BYTES,
+    VOICE_API_KEY_ACCOUNT,
+    VOICE_PRESETS,
+    polish_transcript,
+    transcribe_audio,
+)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 COOKIE_NAME = "muxssh_token"
@@ -170,6 +177,8 @@ def create_app(
                 "saved_workspace_tabs": [t.to_dict() for t in store.load_workspace_blueprint()],
                 "sessions": manager.list_sessions(),
                 "keyring_available": cred_vault.keyring_available,
+                "voice_has_api_key": cred_vault.has_saved_password(VOICE_API_KEY_ACCOUNT),
+                "voice_presets": VOICE_PRESETS,
             }
         )
 
@@ -550,6 +559,61 @@ def create_app(
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
 
+    async def set_voice_api_key(request: Request) -> JSONResponse:
+        body = await request.json()
+        api_key = str(body.get("api_key", "")).strip()
+        if not api_key:
+            return JSONResponse({"error": "API key cannot be empty."}, status_code=400)
+        keyring_saved = cred_vault.set_password(VOICE_API_KEY_ACCOUNT, api_key)
+        return JSONResponse({"voice_has_api_key": True, "keyring_saved": keyring_saved})
+
+    async def delete_voice_api_key(_request: Request) -> JSONResponse:
+        cred_vault.delete_password(VOICE_API_KEY_ACCOUNT)
+        return JSONResponse({"voice_has_api_key": False})
+
+    async def transcribe_voice(request: Request) -> JSONResponse:
+        audio_bytes = await request.body()
+        if not audio_bytes or len(audio_bytes) > MAX_VOICE_BYTES:
+            return JSONResponse(
+                {"error": "Audio size must be between 1B and 20MB."}, status_code=400
+            )
+        prefs = store.load_preferences()
+        api_key = cred_vault.get_password(VOICE_API_KEY_ACCOUNT) or ""
+        if prefs.voice_provider != "custom" and not api_key.strip():
+            return JSONResponse(
+                {"error": "Voice API key not configured.", "code": "VOICE_KEY_MISSING"},
+                status_code=400,
+            )
+        filename = request.headers.get("x-audio-filename", "voice.wav")
+        content_type = request.headers.get("content-type", "audio/wav")
+        try:
+            raw_text = await asyncio.to_thread(
+                transcribe_audio,
+                audio_bytes,
+                filename,
+                content_type,
+                base_url=prefs.voice_base_url,
+                model=prefs.voice_model,
+                api_key=api_key,
+                prompt=prefs.voice_prompt,
+            )
+            final_text = raw_text
+            polished = False
+            if raw_text and prefs.voice_polish_enabled and prefs.voice_polish_model.strip():
+                final_text, polished = await asyncio.to_thread(
+                    polish_transcript,
+                    raw_text,
+                    base_url=prefs.voice_base_url,
+                    polish_model=prefs.voice_polish_model,
+                    api_key=api_key,
+                    hotwords=prefs.voice_prompt,
+                )
+            return JSONResponse(
+                {"text": final_text, "raw_text": raw_text, "polished": polished}
+            )
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
     async def session_ws(websocket: WebSocket) -> None:
         if not _is_valid_localhost_origin(websocket.headers.get("origin")):
             await websocket.close(code=4003)
@@ -662,6 +726,9 @@ def create_app(
         Route("/api/sessions/{session_id}/search-history", search_session_history, methods=["POST"]),
         Route("/api/sessions/{session_id}/search-history/jump", jump_session_history, methods=["POST"]),
         Route("/api/sessions/{session_id}/upload-image", upload_image, methods=["POST"]),
+        Route("/api/voice/api-key", set_voice_api_key, methods=["PUT"]),
+        Route("/api/voice/api-key", delete_voice_api_key, methods=["DELETE"]),
+        Route("/api/voice/transcribe", transcribe_voice, methods=["POST"]),
         Route("/api/workspace-blueprint", clear_workspace_blueprint, methods=["DELETE"]),
         WebSocketRoute("/ws/sessions/{session_id}", session_ws),
         Mount("/static", app=StaticFiles(directory=str(STATIC_DIR)), name="static"),
