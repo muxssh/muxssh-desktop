@@ -51,6 +51,8 @@ python muxssh.py
 - **Screenshot & Image Upload for AI CLIs**:
   - Press **`Ctrl+V` / `Cmd+V`** with a screenshot in your clipboard, **drag & drop** 1–4 images onto the terminal, or click **Image**.
   - Compresses locally in-browser, streams over your active SSH connection (including ProxyJump) to `/tmp/muxssh-<uid>/img-...`, and inserts the remote path(s) straight into your CLI prompt.
+- **SFTP File Upload & Download (File Manager)**:
+  - Click **Files** to browse remote directories, create folders, filter files, insert remote paths directly into your terminal, stream-download any file (Unicode filenames supported), or upload multiple files via picker or drag & drop with live progress — works seamlessly over ProxyJump.
 - **Live Output Activity Indicators**: Viewport-fingerprinted green **"Active"** and blue **"New output"** indicators help track background AI agents or long builds without noisy clock/cursor false positives.
 - **Full-History & `tmux` Scrollback Search**: Highlights matches on screen with CJK-accurate positioning and offers **Search All** (`Ctrl+Enter`) to scan full remote `tmux` scrollback history and jump straight to the matching line.
 - **Native ProxyJump & Strict TOFU Verification**: Hop through bastion/VPS servers with per-hop SHA256 fingerprint pinning and OS Keyring (`Windows Credential Manager` / `macOS Keychain`) password storage.
@@ -72,7 +74,7 @@ Need to check on your builds or reply to your AI coding CLI away from your desk?
 
 ## 中文简介
 
-**MuxSSH Desktop** 是一款免 `.exe` 的跨平台 Python SSH & `tmux` 桌面终端（专为禁止运行第三方 `.exe` 的受限 Windows 办公电脑、macOS 及 Linux 设计，支持 4 分屏、截图 `Ctrl+V` 直传服务器填入 Codex / Claude Code 输入框、`tmux` 全量历史搜索、跳板机与中文界面）。
+**MuxSSH Desktop** 是一款免 `.exe` 的跨平台 Python SSH & `tmux` 桌面终端（专为禁止运行第三方 `.exe` 的受限 Windows 办公电脑、macOS 及 Linux 设计，支持 4 分屏、SFTP 文件上传/下载、截图 `Ctrl+V` 直传服务器填入 Codex / Claude Code 输入框、`tmux` 全量历史搜索、跳板机与中文界面）。
 
 ```bash
 pip install muxssh-desktop

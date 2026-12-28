@@ -41,13 +41,15 @@
     voiceHasApiKey: false,
     voicePresets: {},
     voiceStatus: "idle", // "idle" | "recording" | "transcribing"
-    appVersion: "1.2.0",
+    appVersion: "1.3.0",
     updateStatus: null,
     updateDismissed: false,
     updateUpgrading: false,
     updateNeedsRestart: false,
     shownTofuKey: null,
     uploadingImage: false,
+    sftpDirs: {},
+    sftpShowHidden: false,
   };
 
   // Per-session runtime: { term, fitAddon, searchAddon, ws, paneEl, activity, ... }
@@ -168,6 +170,8 @@
     $("search-input").placeholder = t("searchPlaceholder");
     $("btn-upload-image").textContent = t("uploadImage");
     $("btn-upload-image").title = t("uploadImageTooltip");
+    $("btn-files").textContent = t("files");
+    $("btn-files").title = t("filesTooltip");
     updateVoiceButtonUI();
     $("btn-voice").title = t("voiceTooltip");
     $("btn-snippets").textContent = t("snippets");
@@ -1159,14 +1163,22 @@
           slotDragDepth = 0;
           slotEl.classList.remove("drop-target");
           if (!e.dataTransfer || !e.dataTransfer.files || !e.dataTransfer.files.length) return;
-          const imgs = Array.from(e.dataTransfer.files).filter(
+          const allFiles = Array.from(e.dataTransfer.files);
+          const imgs = allFiles.filter(
             (f) => f.type.startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name)
           );
-          if (imgs.length > 0 && sess) {
+          const others = allFiles.filter(
+            (f) => !(f.type.startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name))
+          );
+          if (sess && (imgs.length > 0 || others.length > 0)) {
             e.preventDefault();
             e.stopPropagation();
             focusPaneSlot(i, true);
-            uploadImageFiles(imgs, sess.id);
+            if (imgs.length > 0) {
+              uploadImageFiles(imgs, sess.id);
+            } else if (others.length > 0) {
+              openFilesModal(sess, others);
+            }
           }
         });
 
@@ -1493,8 +1505,9 @@
 
   // --- Modal System ---
 
-  function openModal(title, bodyHtml, footerHtml) {
+  function openModal(title, bodyHtml, footerHtml, opts) {
     const container = $("modal-container");
+    container.classList.toggle("modal-wide", !!(opts && opts.wide));
     container.innerHTML = `
       <div class="modal-header">
         <h2>${escapeHtml(title)}</h2>
@@ -1508,7 +1521,9 @@
   }
 
   function closeModal() {
+    activeSftpUploadHandler = null;
     $("modal-backdrop").classList.remove("open");
+    $("modal-container").classList.remove("modal-wide");
     const active = getActiveSession();
     const rt = active ? runtimes.get(active.id) : null;
     if (rt) rt.term.focus();
@@ -2165,6 +2180,374 @@
         });
         closeModal();
       };
+    });
+  }
+
+  // --- SFTP File Manager Modal ---
+
+  let activeSftpUploadHandler = null;
+  let sftpModalSeq = 0;
+
+  function formatBytes(bytes) {
+    const n = Number(bytes) || 0;
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  }
+
+  function formatTimestamp(sec) {
+    const s = Number(sec) || 0;
+    if (!s) return "—";
+    const d = new Date(s * 1000);
+    const pad = (v) => String(v).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function shellQuoteRemotePath(p) {
+    if (!/[\s'"\\$`!*?;&|<>(){}\[\]]/.test(p)) {
+      return `${p} `;
+    }
+    return `'${p.replace(/'/g, "'\\''")}' `;
+  }
+
+  function uploadSftpFileWithProgress(sessionId, remoteDir, file, onProgress) {
+    return new Promise((resolve, reject) => {
+      const url =
+        `/api/sessions/${encodeURIComponent(sessionId)}/sftp/upload` +
+        `?path=${encodeURIComponent(remoteDir)}&filename=${encodeURIComponent(file.name)}`;
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", url, true);
+      xhr.setRequestHeader("Content-Type", "application/octet-stream");
+      xhr.upload.onprogress = (evt) => {
+        if (evt.lengthComputable && typeof onProgress === "function") {
+          const pct = Math.min(100, Math.round((evt.loaded / evt.total) * 100));
+          onProgress(pct);
+        }
+      };
+      xhr.onload = () => {
+        let data = {};
+        try {
+          data = JSON.parse(xhr.responseText || "{}");
+        } catch (_err) {
+          data = {};
+        }
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve(data);
+        } else {
+          reject(new Error(data.error || `HTTP ${xhr.status}`));
+        }
+      };
+      xhr.onerror = () => reject(new Error("Network error"));
+      xhr.send(file);
+    });
+  }
+
+  function triggerSftpDownload(sessionId, remotePath, filename) {
+    const url =
+      `/api/sessions/${encodeURIComponent(sessionId)}/sftp/download` +
+      `?path=${encodeURIComponent(remotePath)}`;
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename || "download";
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => a.remove(), 200);
+    showToast(t("sftpDownloadStarted", { name: filename || remotePath }));
+  }
+
+  function openFilesModal(targetSession = null, initialUploadFiles = null) {
+    const session = targetSession || getActiveSession();
+    if (!session || session.state !== "live") {
+      showToast(t("notConnected"));
+      return;
+    }
+    const pendingFiles = initialUploadFiles ? Array.from(initialUploadFiles) : [];
+    const myModalToken = ++sftpModalSeq;
+    const isAlive = () =>
+      myModalToken === sftpModalSeq && $("modal-backdrop").classList.contains("open");
+
+    let cwd = state.sftpDirs[session.id] || "";
+    let parentDir = null;
+    let homeDir = "";
+    let entries = [];
+    let isUploading = false;
+
+    openModal(
+      t("filesModalTitle", { title: session.title }),
+      `
+        <div class="sftp-toolbar">
+          <button id="sftp-up" class="pill-btn" title="${escapeHtml(t("sftpUp"))}">↑ ${escapeHtml(t("sftpUp"))}</button>
+          <button id="sftp-home" class="pill-btn" title="${escapeHtml(t("sftpHome"))}">~</button>
+          <input id="sftp-path" class="sftp-path-input" type="text" placeholder="${escapeHtml(t("sftpPathPlaceholder"))}" value="${escapeHtml(cwd)}" />
+          <button id="sftp-go" class="pill-btn">${escapeHtml(t("sftpGo"))}</button>
+          <button id="sftp-refresh" class="pill-btn">${escapeHtml(t("sftpRefresh"))}</button>
+          <button id="sftp-mkdir" class="pill-btn">${escapeHtml(t("sftpNewFolder"))}</button>
+          <button id="sftp-upload" class="pill-btn primary">${escapeHtml(t("sftpUploadBtn"))}</button>
+        </div>
+        <div class="sftp-subbar">
+          <input id="sftp-filter" class="sftp-filter-input" type="text" placeholder="${escapeHtml(t("sftpFilterPlaceholder"))}" />
+          <div style="display:flex;align-items:center;gap:12px;">
+            <label class="check-row" style="font-size:12px;"><input id="sftp-hidden" type="checkbox" ${state.sftpShowHidden ? "checked" : ""} /> ${escapeHtml(t("sftpShowHidden"))}</label>
+            <span id="sftp-count" style="font-size:11px;color:var(--text-dim);"></span>
+          </div>
+        </div>
+        <div id="sftp-progress" class="sftp-progress hidden">
+          <div id="sftp-progress-label"></div>
+          <div class="sftp-progress-track"><div id="sftp-progress-fill" class="sftp-progress-fill"></div></div>
+        </div>
+        <div id="sftp-list-wrap" class="sftp-list-wrap">
+          <div class="sftp-empty">${escapeHtml(t("sftpLoading"))}</div>
+        </div>
+        <div style="font-size:11px;color:var(--text-dim);">${escapeHtml(t("sftpDropHint"))}</div>
+      `,
+      `<button id="sftp-close" class="pill-btn">${escapeHtml(t("close"))}</button>`,
+      { wide: true }
+    );
+
+    $("sftp-close").onclick = closeModal;
+
+    function setProgress(visible, label, pct) {
+      if (!isAlive()) return;
+      const box = $("sftp-progress");
+      box.classList.toggle("hidden", !visible);
+      if (visible) {
+        $("sftp-progress-label").textContent = label || "";
+        $("sftp-progress-fill").style.width = `${Math.max(0, Math.min(100, pct || 0))}%`;
+      }
+    }
+
+    function renderEntries() {
+      if (!isAlive()) return;
+      const wrap = $("sftp-list-wrap");
+      const filterText = ($("sftp-filter").value || "").trim().toLowerCase();
+      const visible = entries.filter((e) => {
+        if (!state.sftpShowHidden && e.name.startsWith(".")) return false;
+        if (filterText && !e.name.toLowerCase().includes(filterText)) return false;
+        return true;
+      });
+      $("sftp-count").textContent = t("sftpItemCount", { count: visible.length });
+      $("sftp-up").disabled = !parentDir;
+
+      if (visible.length === 0) {
+        wrap.innerHTML = `<div class="sftp-empty">${escapeHtml(t("sftpEmptyDir"))}</div>`;
+        return;
+      }
+
+      const rowsHtml = visible
+        .map((e, idx) => {
+          const icon = e.is_dir ? "📁" : e.is_link ? "🔗" : "📄";
+          const sizeStr = e.is_dir ? "—" : formatBytes(e.size);
+          const timeStr = formatTimestamp(e.mtime);
+          const primaryBtn = e.is_dir
+            ? `<button class="pill-btn" data-sftp-open="${idx}">${escapeHtml(t("sftpOpenBtn"))}</button>`
+            : `<button class="pill-btn primary" data-sftp-dl="${idx}">${escapeHtml(t("sftpDownloadBtn"))}</button>`;
+          return `
+            <tr class="sftp-row">
+              <td class="sftp-name-cell">
+                <button class="sftp-name-btn ${e.is_dir ? "is-dir" : ""}" data-sftp-item="${idx}" title="${escapeHtml(e.path)}">
+                  <span>${icon}</span>
+                  <span class="sftp-name-text">${escapeHtml(e.name)}</span>
+                </button>
+              </td>
+              <td class="sftp-size-cell">${escapeHtml(sizeStr)}</td>
+              <td class="sftp-mtime-cell">${escapeHtml(timeStr)}</td>
+              <td class="sftp-actions-cell">
+                ${primaryBtn}
+                <button class="pill-btn" data-sftp-path="${idx}" title="${escapeHtml(e.path)}">${escapeHtml(t("sftpInsertPathBtn"))}</button>
+              </td>
+            </tr>
+          `;
+        })
+        .join("");
+
+      wrap.innerHTML = `
+        <table class="sftp-table">
+          <thead>
+            <tr>
+              <th>${escapeHtml(t("sftpColName"))}</th>
+              <th>${escapeHtml(t("sftpColSize"))}</th>
+              <th>${escapeHtml(t("sftpColModified"))}</th>
+              <th style="text-align:right;">${escapeHtml(t("sftpColActions"))}</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      `;
+
+      wrap.querySelectorAll("[data-sftp-item]").forEach((btn) => {
+        btn.onclick = () => {
+          const entry = visible[Number(btn.getAttribute("data-sftp-item"))];
+          if (!entry) return;
+          if (entry.is_dir) {
+            loadDir(entry.path);
+          } else {
+            triggerSftpDownload(session.id, entry.path, entry.name);
+          }
+        };
+      });
+      wrap.querySelectorAll("[data-sftp-open]").forEach((btn) => {
+        btn.onclick = () => {
+          const entry = visible[Number(btn.getAttribute("data-sftp-open"))];
+          if (entry) loadDir(entry.path);
+        };
+      });
+      wrap.querySelectorAll("[data-sftp-dl]").forEach((btn) => {
+        btn.onclick = () => {
+          const entry = visible[Number(btn.getAttribute("data-sftp-dl"))];
+          if (entry) triggerSftpDownload(session.id, entry.path, entry.name);
+        };
+      });
+      wrap.querySelectorAll("[data-sftp-path]").forEach((btn) => {
+        btn.onclick = () => {
+          const entry = visible[Number(btn.getAttribute("data-sftp-path"))];
+          if (!entry) return;
+          const rt = runtimes.get(session.id);
+          if (rt && rt.ws && rt.ws.readyState === WebSocket.OPEN) {
+            rt.ws.send(JSON.stringify({ type: "input", data: shellQuoteRemotePath(entry.path) }));
+            showToast(t("sftpInsertedPath"));
+          } else {
+            showToast(t("notConnected"));
+          }
+        };
+      });
+    }
+
+    async function loadDir(targetPath) {
+      if (!isAlive()) return;
+      const wrap = $("sftp-list-wrap");
+      wrap.innerHTML = `<div class="sftp-empty">${escapeHtml(t("sftpLoading"))}</div>`;
+      try {
+        const res = await api(
+          `/api/sessions/${encodeURIComponent(session.id)}/sftp/list?path=${encodeURIComponent(targetPath || "")}`
+        );
+        if (!isAlive()) return;
+        cwd = res.path || "/";
+        parentDir = res.parent || null;
+        homeDir = res.home || cwd;
+        entries = res.entries || [];
+        state.sftpDirs[session.id] = cwd;
+        $("sftp-path").value = cwd;
+        renderEntries();
+      } catch (err) {
+        if (!isAlive()) return;
+        wrap.innerHTML = `<div class="sftp-empty" style="color:#fca5a5;">${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    async function handleUploadFiles(fileList) {
+      const files = Array.from(fileList || []);
+      if (!files.length || isUploading) return;
+      isUploading = true;
+      $("sftp-upload").disabled = true;
+      let okCount = 0;
+      let lastPath = "";
+      try {
+        for (let i = 0; i < files.length; i++) {
+          const file = files[i];
+          setProgress(
+            true,
+            t("sftpUploading", { index: i + 1, total: files.length, name: file.name, pct: 0 }),
+            0
+          );
+          const res = await uploadSftpFileWithProgress(session.id, cwd, file, (pct) => {
+            setProgress(
+              true,
+              t("sftpUploading", { index: i + 1, total: files.length, name: file.name, pct }),
+              pct
+            );
+          });
+          okCount += 1;
+          lastPath = res.path || `${cwd}/${file.name}`;
+        }
+        if (okCount === 1) {
+          showToast(t("sftpUploadedSingle", { name: files[0].name, path: lastPath }));
+        } else if (okCount > 1) {
+          showToast(t("sftpUploadedMultiple", { count: okCount, dir: cwd }));
+        }
+        await loadDir(cwd);
+      } catch (err) {
+        showToast(t("sftpUploadFailed", { error: err.message }));
+      } finally {
+        isUploading = false;
+        setProgress(false, "", 0);
+        if (isAlive()) {
+          $("sftp-upload").disabled = false;
+        }
+      }
+    }
+
+    activeSftpUploadHandler = handleUploadFiles;
+
+    $("sftp-up").onclick = () => {
+      if (parentDir) loadDir(parentDir);
+    };
+    $("sftp-home").onclick = () => loadDir(homeDir || "~");
+    $("sftp-go").onclick = () => loadDir($("sftp-path").value.trim());
+    $("sftp-path").onkeydown = (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        loadDir($("sftp-path").value.trim());
+      }
+    };
+    $("sftp-refresh").onclick = () => loadDir(cwd);
+    $("sftp-filter").oninput = renderEntries;
+    $("sftp-hidden").onchange = (e) => {
+      state.sftpShowHidden = !!e.target.checked;
+      renderEntries();
+    };
+    $("sftp-mkdir").onclick = async () => {
+      const name = (window.prompt(t("sftpNewFolderPrompt")) || "").trim();
+      if (!name) return;
+      try {
+        await api(`/api/sessions/${encodeURIComponent(session.id)}/sftp/mkdir`, {
+          method: "POST",
+          json: { path: cwd, name },
+        });
+        showToast(t("sftpFolderCreated", { name }));
+        await loadDir(cwd);
+      } catch (err) {
+        showToast(err.message);
+      }
+    };
+    $("sftp-upload").onclick = () => {
+      $("sftp-file-input").click();
+    };
+
+    const listWrap = $("sftp-list-wrap");
+    let dropDepth = 0;
+    listWrap.addEventListener("dragenter", (e) => {
+      if (e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files")) {
+        e.preventDefault();
+        dropDepth++;
+        listWrap.classList.add("drop-target");
+      }
+    });
+    listWrap.addEventListener("dragover", (e) => {
+      if (e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files")) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    });
+    listWrap.addEventListener("dragleave", () => {
+      dropDepth = Math.max(0, dropDepth - 1);
+      if (dropDepth === 0) listWrap.classList.remove("drop-target");
+    });
+    listWrap.addEventListener("drop", (e) => {
+      dropDepth = 0;
+      listWrap.classList.remove("drop-target");
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        handleUploadFiles(e.dataTransfer.files);
+      }
+    });
+
+    loadDir(cwd).then(() => {
+      if (pendingFiles.length > 0 && isAlive()) {
+        handleUploadFiles(pendingFiles);
+      }
     });
   }
 
@@ -3312,6 +3695,7 @@
       }
     };
     $("btn-snippets").onclick = openSnippetsModal;
+    $("btn-files").onclick = () => openFilesModal();
     $("btn-voice").onclick = toggleVoiceRecording;
     $("btn-tmux").onclick = openTmuxModal;
     $("btn-keys").onclick = openKeyManagerModal;
@@ -3340,6 +3724,13 @@
       const files = e.target.files;
       if (files && files.length) {
         uploadImageFiles(files);
+      }
+      e.target.value = "";
+    };
+    $("sftp-file-input").onchange = (e) => {
+      const files = e.target.files;
+      if (files && files.length && typeof activeSftpUploadHandler === "function") {
+        activeSftpUploadHandler(files);
       }
       e.target.value = "";
     };
@@ -3500,12 +3891,19 @@
       dragDepth = 0;
       $("drop-overlay").classList.remove("visible");
       if (!e.dataTransfer || !e.dataTransfer.files || !e.dataTransfer.files.length) return;
-      const imgs = Array.from(e.dataTransfer.files).filter(
+      const allFiles = Array.from(e.dataTransfer.files);
+      const imgs = allFiles.filter(
         (f) => f.type.startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name)
+      );
+      const others = allFiles.filter(
+        (f) => !(f.type.startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name))
       );
       if (imgs.length > 0) {
         e.preventDefault();
         uploadImageFiles(imgs);
+      } else if (others.length > 0) {
+        e.preventDefault();
+        openFilesModal(getActiveSession(), others);
       }
     });
 

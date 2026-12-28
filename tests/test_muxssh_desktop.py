@@ -756,7 +756,7 @@ def test_updater_version_compare_and_api(monkeypatch: pytest.MonkeyPatch) -> Non
         assert st["update_available"] is True
         assert st["error"] is None
 
-        monkeypatch.setattr(updater_mod, "fetch_latest_pypi_version", lambda: "1.2.0")
+        monkeypatch.setattr(updater_mod, "fetch_latest_pypi_version", lambda: "1.3.0")
         res2 = client.get("/api/update/status?force=1", headers=headers)
         assert res2.status_code == 200
         assert res2.json()["update_available"] is False
@@ -771,6 +771,175 @@ def test_updater_version_compare_and_api(monkeypatch: pytest.MonkeyPatch) -> Non
         assert up.status_code == 200
         assert up.json()["ok"] is True
         assert up.json()["can_restart"] is True
+
+
+def test_sftp_list_upload_download_and_mkdir(tmp_path: Path) -> None:
+    import socket
+    import threading
+    import time
+    from urllib.parse import quote
+
+    sftp_root = tmp_path / "sftp_root"
+    sftp_root.mkdir()
+    (sftp_root / "alpha.txt").write_text("hello", encoding="utf-8")
+    (sftp_root / "z_folder").mkdir()
+    data_dir = tmp_path / "config"
+    data_dir.mkdir()
+
+    host_key = asyncssh.generate_private_key("ssh-ed25519")
+    host_fp = normalize_sha256_fingerprint(host_key.get_fingerprint("sha256"))
+
+    # Reserve a free port before starting the background SSH server loop
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+
+    ready = threading.Event()
+    stop_evt = threading.Event()
+    server_err: list[Exception] = []
+
+    def run_ssh_server() -> None:
+        async def serve() -> None:
+            server = await asyncssh.create_server(
+                lambda: _LoopbackSSHServer("dev", "pw"),
+                "127.0.0.1",
+                port,
+                server_host_keys=[host_key],
+                process_factory=_make_process_factory({}),
+                sftp_factory=lambda chan: asyncssh.SFTPServer(chan, chroot=str(sftp_root)),
+                encoding=None,
+            )
+            ready.set()
+            try:
+                while not stop_evt.is_set():
+                    await asyncio.sleep(0.05)
+            finally:
+                server.close()
+                await server.wait_closed()
+
+        try:
+            asyncio.run(serve())
+        except Exception as exc:
+            server_err.append(exc)
+            ready.set()
+
+    thread = threading.Thread(target=run_ssh_server, daemon=True)
+    thread.start()
+    assert ready.wait(timeout=5.0)
+    assert not server_err, f"SSH server failed: {server_err}"
+
+    try:
+        app = create_app(data_dir=data_dir, auth_token="sftp-tok", use_keyring=False)
+        headers = {"X-MuxSSH-Token": "sftp-tok"}
+        with TestClient(app) as client:
+            hres = client.post(
+                "/api/hosts",
+                headers=headers,
+                json={
+                    "name": "SFTP Loop",
+                    "host": "127.0.0.1",
+                    "port": port,
+                    "username": "dev",
+                    "auth_method": "password",
+                    "password": "pw",
+                    "fingerprint": host_fp,
+                    "tmux": {"enabled": False},
+                },
+            )
+            assert hres.status_code == 200
+            host_id = hres.json()["host"]["id"]
+
+            sres = client.post(
+                "/api/sessions",
+                headers=headers,
+                json={"host_id": host_id, "open_as_shell": True, "password": "pw"},
+            )
+            assert sres.status_code == 200
+            sid = sres.json()["session"]["id"]
+
+            # Wait for session to become live
+            deadline = time.time() + 8.0
+            state = ""
+            while time.time() < deadline:
+                lst = client.get("/api/sessions", headers=headers).json()["sessions"]
+                cur = next((x for x in lst if x["id"] == sid), None)
+                if cur and cur["state"] == "live":
+                    state = "live"
+                    break
+                time.sleep(0.05)
+            assert state == "live"
+
+            # 1. List root directory (dirs sorted before files)
+            lres = client.get(f"/api/sessions/{sid}/sftp/list", headers=headers)
+            assert lres.status_code == 200
+            listing = lres.json()
+            assert listing["path"] == "/"
+            names = [e["name"] for e in listing["entries"]]
+            assert names == ["z_folder", "alpha.txt"]
+            assert listing["entries"][0]["is_dir"] is True
+            assert listing["entries"][1]["is_dir"] is False
+
+            # 2. mkdir & invalid name guard
+            bad_mk = client.post(
+                f"/api/sessions/{sid}/sftp/mkdir",
+                headers=headers,
+                json={"path": "/", "name": "../bad"},
+            )
+            assert bad_mk.status_code == 400
+            mk = client.post(
+                f"/api/sessions/{sid}/sftp/mkdir",
+                headers=headers,
+                json={"path": "/", "name": "docs"},
+            )
+            assert mk.status_code == 200
+            assert mk.json()["path"] == "/docs"
+            assert (sftp_root / "docs").is_dir()
+
+            # 3. Upload binary file with Unicode filename & traversal guard
+            unicode_name = "测试报告 2026.bin"
+            payload = bytes(range(256)) * 300
+            bad_up = client.post(
+                f"/api/sessions/{sid}/sftp/upload?path=/docs&filename=../evil.txt",
+                headers=headers,
+                content=b"bad",
+            )
+            assert bad_up.status_code == 400
+
+            up = client.post(
+                f"/api/sessions/{sid}/sftp/upload?path=/docs&filename={quote(unicode_name)}",
+                headers=headers,
+                content=payload,
+            )
+            assert up.status_code == 200
+            up_data = up.json()
+            assert up_data["path"] == f"/docs/{unicode_name}"
+            assert up_data["size"] == len(payload)
+            assert (sftp_root / "docs" / unicode_name).read_bytes() == payload
+
+            # 4. Download file & verify Content-Disposition + exact bytes
+            dl = client.get(
+                f"/api/sessions/{sid}/sftp/download?path={quote('/docs/' + unicode_name)}",
+                headers=headers,
+            )
+            assert dl.status_code == 200
+            cd = dl.headers.get("content-disposition", "")
+            assert "filename*=UTF-8''" in cd
+            assert dl.content == payload
+
+            # Downloading a directory should fail with 400
+            bad_dl = client.get(
+                f"/api/sessions/{sid}/sftp/download?path=/docs",
+                headers=headers,
+            )
+            assert bad_dl.status_code == 400
+
+            # Clean close
+            cres = client.delete(f"/api/sessions/{sid}", headers=headers)
+            assert cres.status_code == 200
+    finally:
+        stop_evt.set()
+        thread.join(timeout=5.0)
+
 
 
 

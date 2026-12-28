@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
+import posixpath
+import stat
 import time
 from typing import Any, Awaitable, Callable
 
@@ -26,6 +29,30 @@ from .storage import ConfigStore, CredentialVault, KeyVault
 
 class PasswordRequiredError(Exception):
     pass
+
+
+MAX_SFTP_UPLOAD_BYTES = 512 * 1024 * 1024  # 512 MB
+
+
+def _validate_sftp_entry_name(name: str) -> str:
+    if not name or name in (".", "..") or "/" in name or "\\" in name or "\x00" in name:
+        raise ValueError("Invalid file or folder name.")
+    return name
+
+
+async def _resolve_sftp_path(
+    sftp: asyncssh.SFTPClient, raw_path: str | None
+) -> tuple[str, str]:
+    home = await sftp.realpath(".")
+    cleaned = (raw_path or "").strip()
+    if not cleaned or cleaned == "~":
+        target = home
+    elif cleaned.startswith("~/"):
+        target = posixpath.join(home, cleaned[2:])
+    else:
+        target = cleaned
+    resolved = await sftp.realpath(target)
+    return resolved, home
 
 
 @dataclass
@@ -469,6 +496,135 @@ class TerminalSession:
         if not remote_path:
             raise RuntimeError("Could not verify remote image path.")
         return remote_path
+
+    async def sftp_list_dir(self, path: str | None = None) -> dict[str, Any]:
+        if self.state != "live" or self._conn is None:
+            raise RuntimeError("Current tab is not connected.")
+        async with self._conn.start_sftp_client() as sftp:
+            cwd, home = await _resolve_sftp_path(sftp, path)
+            dir_stat = await sftp.stat(cwd)
+            if dir_stat.permissions is not None and not stat.S_ISDIR(dir_stat.permissions):
+                raise ValueError("Target path is not a directory.")
+            raw_entries = await sftp.readdir(cwd)
+            entries: list[dict[str, Any]] = []
+            for entry in raw_entries:
+                name = entry.filename
+                if isinstance(name, bytes):
+                    name = name.decode("utf-8", errors="replace")
+                if name in (".", ".."):
+                    continue
+                full_path = posixpath.join(cwd, name)
+                attrs = entry.attrs
+                perms = attrs.permissions
+                is_link = bool(perms is not None and stat.S_ISLNK(perms))
+                is_dir = bool(perms is not None and stat.S_ISDIR(perms))
+                size = int(attrs.size or 0)
+                mtime = int(attrs.mtime or 0)
+                mode_str = stat.filemode(perms) if perms is not None else ""
+                if is_link:
+                    try:
+                        target_st = await sftp.stat(full_path)
+                        if target_st.permissions is not None:
+                            is_dir = bool(stat.S_ISDIR(target_st.permissions))
+                        size = int(target_st.size or size)
+                    except (OSError, asyncssh.SFTPError):
+                        pass
+                entries.append(
+                    {
+                        "name": name,
+                        "path": full_path,
+                        "is_dir": is_dir,
+                        "is_link": is_link,
+                        "size": size,
+                        "mtime": mtime,
+                        "mode": mode_str,
+                    }
+                )
+            entries.sort(key=lambda e: (0 if e["is_dir"] else 1, e["name"].lower()))
+            parent = posixpath.dirname(cwd)
+            if parent == cwd:
+                parent = None
+            return {"path": cwd, "parent": parent, "home": home, "entries": entries}
+
+    async def sftp_upload_stream(
+        self,
+        remote_dir: str | None,
+        filename: str,
+        chunks: AsyncIterator[bytes],
+    ) -> dict[str, Any]:
+        if self.state != "live" or self._conn is None:
+            raise RuntimeError("Current tab is not connected.")
+        safe_name = _validate_sftp_entry_name(filename)
+        async with self._conn.start_sftp_client() as sftp:
+            target_dir, _ = await _resolve_sftp_path(sftp, remote_dir)
+            dir_stat = await sftp.stat(target_dir)
+            if dir_stat.permissions is not None and not stat.S_ISDIR(dir_stat.permissions):
+                raise ValueError("Upload target path is not a directory.")
+            remote_path = posixpath.join(target_dir, safe_name)
+            total = 0
+            async with sftp.open(remote_path, "wb") as remote_file:
+                async for chunk in chunks:
+                    if not chunk:
+                        continue
+                    total += len(chunk)
+                    if total > MAX_SFTP_UPLOAD_BYTES:
+                        raise ValueError("File exceeds 512 MB upload limit.")
+                    await remote_file.write(chunk)
+            return {"path": remote_path, "name": safe_name, "size": total}
+
+    async def sftp_open_download(
+        self, remote_path: str
+    ) -> tuple[str, int, AsyncIterator[bytes]]:
+        if self.state != "live" or self._conn is None:
+            raise RuntimeError("Current tab is not connected.")
+        if not remote_path or not remote_path.strip():
+            raise ValueError("Remote file path is required.")
+        sftp = await self._conn.start_sftp_client()
+        try:
+            resolved, _ = await _resolve_sftp_path(sftp, remote_path)
+            st = await sftp.stat(resolved)
+            if st.permissions is not None and stat.S_ISDIR(st.permissions):
+                raise ValueError("Cannot download a directory.")
+            size = int(st.size or 0)
+            filename = posixpath.basename(resolved) or "download"
+            remote_file = await sftp.open(resolved, "rb")
+        except Exception:
+            try:
+                sftp.exit()
+                await sftp.wait_closed()
+            except Exception:
+                pass
+            raise
+
+        async def _stream() -> AsyncIterator[bytes]:
+            try:
+                while True:
+                    chunk = await remote_file.read(65536)
+                    if not chunk:
+                        break
+                    yield chunk
+            finally:
+                try:
+                    await remote_file.close()
+                except Exception:
+                    pass
+                try:
+                    sftp.exit()
+                    await sftp.wait_closed()
+                except Exception:
+                    pass
+
+        return filename, size, _stream()
+
+    async def sftp_mkdir(self, parent_dir: str | None, name: str) -> dict[str, Any]:
+        if self.state != "live" or self._conn is None:
+            raise RuntimeError("Current tab is not connected.")
+        safe_name = _validate_sftp_entry_name(name)
+        async with self._conn.start_sftp_client() as sftp:
+            resolved_parent, _ = await _resolve_sftp_path(sftp, parent_dir)
+            target = posixpath.join(resolved_parent, safe_name)
+            await sftp.mkdir(target)
+            return {"path": target, "name": safe_name}
 
     async def deploy_public_key(self, public_key: str) -> None:
         clean = public_key.strip()

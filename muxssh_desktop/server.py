@@ -10,12 +10,18 @@ import os
 from pathlib import Path
 import secrets
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 from starlette.applications import Starlette
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from starlette.responses import (
+    FileResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
+    StreamingResponse,
+)
 from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 from starlette.websockets import WebSocket, WebSocketDisconnect
@@ -33,7 +39,7 @@ from .models import (
     resolve_jump_host,
     search_history_text,
 )
-from .ssh_manager import SessionManager
+from .ssh_manager import MAX_SFTP_UPLOAD_BYTES, SessionManager
 from .storage import ConfigStore, CredentialVault, KeyVault
 from .updater import UpdateManager
 from .voice import (
@@ -56,6 +62,15 @@ def _is_valid_localhost_origin(origin: str | None) -> bool:
         return parsed.scheme in ("http", "https") and parsed.hostname in ("127.0.0.1", "localhost", "::1")
     except Exception:
         return False
+
+
+def _build_content_disposition(filename: str) -> str:
+    ascii_fallback = (
+        "".join(c if 32 <= ord(c) < 127 and c not in '"\\;' else "_" for c in filename).strip()
+        or "download"
+    )
+    encoded = quote(filename, safe="")
+    return f'attachment; filename="{ascii_fallback}"; filename*=UTF-8\'\'{encoded}'
 
 
 class LocalAuthMiddleware(BaseHTTPMiddleware):
@@ -568,6 +583,75 @@ def create_app(
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
 
+    async def sftp_list(request: Request) -> JSONResponse:
+        sess = manager.get(request.path_params["session_id"])
+        if sess is None:
+            return JSONResponse({"error": "Session not found."}, status_code=404)
+        if sess.state != "live":
+            return JSONResponse({"error": "Current tab is not connected."}, status_code=400)
+        path = request.query_params.get("path", "")
+        try:
+            res = await sess.sftp_list_dir(path)
+            return JSONResponse(res)
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
+    async def sftp_upload(request: Request) -> JSONResponse:
+        sess = manager.get(request.path_params["session_id"])
+        if sess is None:
+            return JSONResponse({"error": "Session not found."}, status_code=404)
+        if sess.state != "live":
+            return JSONResponse({"error": "Current tab is not connected."}, status_code=400)
+        remote_dir = request.query_params.get("path", "")
+        filename = request.query_params.get("filename", "")
+        cl_header = request.headers.get("content-length", "")
+        if cl_header:
+            try:
+                if int(cl_header) > MAX_SFTP_UPLOAD_BYTES:
+                    return JSONResponse({"error": "File exceeds 512 MB upload limit."}, status_code=400)
+            except ValueError:
+                pass
+        try:
+            res = await sess.sftp_upload_stream(remote_dir, filename, request.stream())
+            return JSONResponse(res)
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
+    async def sftp_download(request: Request) -> Response:
+        sess = manager.get(request.path_params["session_id"])
+        if sess is None:
+            return JSONResponse({"error": "Session not found."}, status_code=404)
+        if sess.state != "live":
+            return JSONResponse({"error": "Current tab is not connected."}, status_code=400)
+        remote_path = request.query_params.get("path", "")
+        try:
+            filename, size, stream_gen = await sess.sftp_open_download(remote_path)
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        headers = {
+            "Content-Disposition": _build_content_disposition(filename),
+            "Content-Length": str(size),
+            "Cache-Control": "no-store, max-age=0",
+        }
+        return StreamingResponse(
+            stream_gen,
+            media_type="application/octet-stream",
+            headers=headers,
+        )
+
+    async def sftp_mkdir(request: Request) -> JSONResponse:
+        sess = manager.get(request.path_params["session_id"])
+        if sess is None:
+            return JSONResponse({"error": "Session not found."}, status_code=404)
+        if sess.state != "live":
+            return JSONResponse({"error": "Current tab is not connected."}, status_code=400)
+        body = await request.json()
+        try:
+            res = await sess.sftp_mkdir(str(body.get("path", "")), str(body.get("name", "")))
+            return JSONResponse(res)
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
     async def set_voice_api_key(request: Request) -> JSONResponse:
         body = await request.json()
         api_key = str(body.get("api_key", "")).strip()
@@ -755,6 +839,10 @@ def create_app(
         Route("/api/sessions/{session_id}/search-history", search_session_history, methods=["POST"]),
         Route("/api/sessions/{session_id}/search-history/jump", jump_session_history, methods=["POST"]),
         Route("/api/sessions/{session_id}/upload-image", upload_image, methods=["POST"]),
+        Route("/api/sessions/{session_id}/sftp/list", sftp_list, methods=["GET"]),
+        Route("/api/sessions/{session_id}/sftp/upload", sftp_upload, methods=["POST"]),
+        Route("/api/sessions/{session_id}/sftp/download", sftp_download, methods=["GET"]),
+        Route("/api/sessions/{session_id}/sftp/mkdir", sftp_mkdir, methods=["POST"]),
         Route("/api/voice/api-key", set_voice_api_key, methods=["PUT"]),
         Route("/api/voice/api-key", delete_voice_api_key, methods=["DELETE"]),
         Route("/api/voice/transcribe", transcribe_voice, methods=["POST"]),
