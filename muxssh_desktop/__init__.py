@@ -1,3 +1,3 @@
 """MuxSSH Desktop — Cross-platform Python SSH & tmux workstation."""
 
-__version__ = "1.3.1"
+__version__ = "1.3.2"

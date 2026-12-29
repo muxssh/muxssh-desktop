@@ -263,7 +263,10 @@
     "sftpColActions": "Actions",
     "tmuxKillConfirm": "Delete tmux session \"{name}\"? All running processes inside it will be terminated.",
     "tmuxKillConfirmAttached": "tmux session \"{name}\" currently has {count} connected client(s). Delete it anyway?",
-    "tmuxKilled": "Deleted tmux session: {name}"
+    "tmuxKilled": "Deleted tmux session: {name}",
+    "tmuxRename": "Rename",
+    "tmuxRenamePrompt": "Rename tmux session \"{name}\" to:",
+    "tmuxRenamed": "Renamed tmux session: {old} → {name}"
   };
 
   const ZH = {
@@ -530,7 +533,10 @@
     "sftpColActions": "操作",
     "tmuxKillConfirm": "确认删除 tmux 会话「{name}」？该会话内正在运行的进程会被终止。",
     "tmuxKillConfirmAttached": "tmux 会话「{name}」当前有 {count} 个客户端在线，确认强制删除？",
-    "tmuxKilled": "已删除 tmux 会话：{name}"
+    "tmuxKilled": "已删除 tmux 会话：{name}",
+    "tmuxRename": "重命名",
+    "tmuxRenamePrompt": "将 tmux 会话「{name}」重命名为：",
+    "tmuxRenamed": "已重命名 tmux 会话：{old} → {name}"
   };
 
   function resolveLang(setting) {

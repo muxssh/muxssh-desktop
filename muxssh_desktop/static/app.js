@@ -41,7 +41,7 @@
     voiceHasApiKey: false,
     voicePresets: {},
     voiceStatus: "idle", // "idle" | "recording" | "transcribing"
-    appVersion: "1.3.1",
+    appVersion: "1.3.2",
     updateStatus: null,
     updateDismissed: false,
     updateUpgrading: false,
@@ -2069,6 +2069,7 @@
                     <div class="list-card-actions">
                       <button class="pill-btn" data-tmux-switch="${escapeHtml(s.name)}">${escapeHtml(t("tmuxSwitch"))}</button>
                       <button class="pill-btn primary" data-tmux-newtab="${escapeHtml(s.name)}">${escapeHtml(t("tmuxOpenNewTab"))}</button>
+                      <button class="pill-btn" data-tmux-rename="${escapeHtml(s.name)}">${escapeHtml(t("tmuxRename"))}</button>
                       <button class="pill-btn danger" data-tmux-kill="${escapeHtml(s.name)}" data-tmux-attached="${attachedCount}">${escapeHtml(t("delete"))}</button>
                     </div>
                   </div>
@@ -2143,6 +2144,32 @@
         const sname = btn.getAttribute("data-tmux-newtab");
         const baseTmux = { ...(active.tmux_config || {}), enabled: true, session_name: sname };
         await connectToHost(active.host_id, baseTmux, false);
+      };
+    });
+
+    document.querySelectorAll("[data-tmux-rename]").forEach((btn) => {
+      btn.onclick = async () => {
+        const oldName = btn.getAttribute("data-tmux-rename");
+        const raw = window.prompt(t("tmuxRenamePrompt", { name: oldName }), oldName);
+        const newName = (raw || "").trim();
+        if (!newName || newName === oldName) return;
+        btn.disabled = true;
+        try {
+          const res = await api(`/api/sessions/${active.id}/tmux/rename`, {
+            method: "POST",
+            json: { old_name: oldName, new_name: newName },
+          });
+          if (Array.isArray(res.sessions)) {
+            res.sessions.forEach(upsertSessionSummary);
+          } else if (res.session) {
+            upsertSessionSummary(res.session);
+          }
+          showToast(t("tmuxRenamed", { old: oldName, name: newName }));
+          openTmuxModal();
+        } catch (err) {
+          btn.disabled = false;
+          showToast(err.message);
+        }
       };
     });
 

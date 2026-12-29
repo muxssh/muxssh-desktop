@@ -497,6 +497,38 @@ def create_app(
         except (ValueError, RuntimeError) as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
 
+    async def tmux_rename(request: Request) -> JSONResponse:
+        sess = manager.get(request.path_params["session_id"])
+        if sess is None:
+            return JSONResponse({"error": "Session not found."}, status_code=404)
+        if sess.state != "live":
+            return JSONResponse({"error": "Current tab is not connected."}, status_code=400)
+        body = await request.json()
+        old_name = str(body.get("old_name", "")).strip()
+        new_name = str(body.get("new_name", "")).strip()
+        try:
+            ok = await sess.tmux_rename_session(old_name, new_name)
+        except (ValueError, RuntimeError) as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        for s in list(manager.sessions.values()):
+            if (
+                s.profile.id == sess.profile.id
+                and not s.open_as_shell
+                and s.tmux_config.enabled
+                and s.tmux_config.session_name.strip() == old_name
+            ):
+                s.tmux_config.session_name = new_name
+                await s._emit_state()
+        manager._persist_blueprint()
+        return JSONResponse(
+            {
+                "ok": ok,
+                "session": sess.summary(),
+                "sessions": manager.list_sessions(),
+                "tmux_status": sess.tmux_status,
+            }
+        )
+
     async def tmux_mouse(request: Request) -> JSONResponse:
         sess = manager.get(request.path_params["session_id"])
         if sess is None:
@@ -849,6 +881,7 @@ def create_app(
         Route("/api/sessions/{session_id}/tmux/switch", tmux_switch, methods=["POST"]),
         Route("/api/sessions/{session_id}/tmux/new", tmux_new, methods=["POST"]),
         Route("/api/sessions/{session_id}/tmux/kill", tmux_kill, methods=["POST"]),
+        Route("/api/sessions/{session_id}/tmux/rename", tmux_rename, methods=["POST"]),
         Route("/api/sessions/{session_id}/tmux/mouse", tmux_mouse, methods=["POST"]),
         Route("/api/sessions/{session_id}/tmux/action", tmux_action, methods=["POST"]),
         Route("/api/sessions/{session_id}/tmux/exit-copy-mode", exit_session_copy_mode, methods=["POST"]),

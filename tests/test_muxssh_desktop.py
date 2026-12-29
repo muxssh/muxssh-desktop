@@ -100,6 +100,13 @@ def test_tmux_command_builder() -> None:
     assert TmuxCommandBuilder.build_kill_session_command("") is None
     assert TmuxCommandBuilder.build_kill_session_command("bad:name") is None
 
+    rename_cmd = TmuxCommandBuilder.build_rename_session_command("8", "backend")
+    assert rename_cmd is not None
+    assert "tmux rename-session -t '=8' 'backend'" in rename_cmd
+    assert TmuxCommandBuilder.build_rename_session_command("same", "same") is None
+    assert TmuxCommandBuilder.build_rename_session_command("8", "bad:name") is None
+    assert TmuxCommandBuilder.build_rename_session_command("", "new") is None
+
     parsed = TmuxCommandBuilder.parse_list_sessions(
         "__TMUX_VER__\ttmux 3.5a\n__TMUX_MOUSE__\toff\n"
         "__TMUX_SESS__\tcodex\t2\t1\t/Users/dev/Project\n"
@@ -1065,6 +1072,146 @@ def test_tmux_kill_api_endpoint(tmp_path: Path) -> None:
             assert ok.json()["ok"] is True
             assert len(killed_cmds) == 1
             assert "tmux kill-session -t '=work'" in killed_cmds[0]
+
+            client.delete(f"/api/sessions/{sid}", headers=headers)
+    finally:
+        stop_evt.set()
+        thread.join(timeout=5.0)
+
+
+def test_tmux_rename_api_endpoint(tmp_path: Path) -> None:
+    import socket
+    import threading
+    import time
+
+    renamed_cmds: list[str] = []
+
+    async def process_factory(process: asyncssh.SSHServerProcess[bytes]) -> None:
+        cmd_bytes = process.command
+        cmd = (
+            cmd_bytes
+            if isinstance(cmd_bytes, str)
+            else (cmd_bytes.decode("utf-8", errors="replace") if cmd_bytes else "")
+        )
+        if cmd:
+            if cmd.strip() == "true":
+                process.exit(0)
+                return
+            if "exec tmux -u new-session" in cmd:
+                try:
+                    await process.stdin.read()
+                except Exception:
+                    pass
+                process.exit(0)
+                return
+            if "tmux rename-session" in cmd:
+                renamed_cmds.append(cmd)
+                process.exit(0)
+                return
+            if "tmux list-sessions" in cmd:
+                process.stdout.write(b"__TMUX_VER__\ttmux 3.8\n__TMUX_MOUSE__\ton\n")
+                process.exit(0)
+                return
+            process.exit(0)
+            return
+        try:
+            await process.stdin.read()
+        except Exception:
+            pass
+        process.exit(0)
+
+    host_key = asyncssh.generate_private_key("ssh-ed25519")
+    host_fp = normalize_sha256_fingerprint(host_key.get_fingerprint("sha256"))
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+
+    ready = threading.Event()
+    stop_evt = threading.Event()
+
+    def run_ssh_server() -> None:
+        async def serve() -> None:
+            server = await asyncssh.create_server(
+                lambda: _LoopbackSSHServer("dev", "pw"),
+                "127.0.0.1",
+                port,
+                server_host_keys=[host_key],
+                process_factory=process_factory,
+                encoding=None,
+            )
+            ready.set()
+            try:
+                while not stop_evt.is_set():
+                    await asyncio.sleep(0.05)
+            finally:
+                server.close()
+                await server.wait_closed()
+
+        asyncio.run(serve())
+
+    thread = threading.Thread(target=run_ssh_server, daemon=True)
+    thread.start()
+    assert ready.wait(timeout=5.0)
+
+    try:
+        app = create_app(data_dir=tmp_path, auth_token="ren-tok", use_keyring=False)
+        headers = {"X-MuxSSH-Token": "ren-tok"}
+        with TestClient(app) as client:
+            host_id = client.post(
+                "/api/hosts",
+                headers=headers,
+                json={
+                    "name": "Rename Loop",
+                    "host": "127.0.0.1",
+                    "port": port,
+                    "username": "dev",
+                    "auth_method": "password",
+                    "password": "pw",
+                    "fingerprint": host_fp,
+                    "tmux": {"enabled": True, "session_name": "old"},
+                },
+            ).json()["host"]["id"]
+            sid = client.post(
+                "/api/sessions",
+                headers=headers,
+                json={"host_id": host_id, "open_as_shell": False, "password": "pw"},
+            ).json()["session"]["id"]
+
+            deadline = time.time() + 8.0
+            while time.time() < deadline:
+                lst = client.get("/api/sessions", headers=headers).json()["sessions"]
+                cur = next((x for x in lst if x["id"] == sid), None)
+                if cur and cur["state"] == "live":
+                    break
+                time.sleep(0.05)
+
+            bad = client.post(
+                f"/api/sessions/{sid}/tmux/rename",
+                headers=headers,
+                json={"old_name": "old", "new_name": "bad:name"},
+            )
+            assert bad.status_code == 400
+
+            same = client.post(
+                f"/api/sessions/{sid}/tmux/rename",
+                headers=headers,
+                json={"old_name": "old", "new_name": "old"},
+            )
+            assert same.status_code == 400
+
+            ok = client.post(
+                f"/api/sessions/{sid}/tmux/rename",
+                headers=headers,
+                json={"old_name": "old", "new_name": "newname"},
+            )
+            assert ok.status_code == 200
+            body = ok.json()
+            assert body["ok"] is True
+            assert len(renamed_cmds) == 1
+            assert "tmux rename-session -t '=old' 'newname'" in renamed_cmds[0]
+            assert body["session"]["tmux_config"]["session_name"] == "newname"
+            assert "newname" in body["session"]["title"]
 
             client.delete(f"/api/sessions/{sid}", headers=headers)
     finally:

@@ -532,6 +532,17 @@ class TmuxCommandBuilder:
         return cls._PATH_PREFIX + f"tmux kill-session -t {shell_single_quote('=' + valid)}"
 
     @classmethod
+    def build_rename_session_command(cls, old_name: str, new_name: str) -> str | None:
+        old_valid = cls.validate_session_name(old_name)
+        new_valid = cls.validate_session_name(new_name)
+        if not old_valid or not new_valid or old_valid == new_valid:
+            return None
+        return (
+            cls._PATH_PREFIX
+            + f"tmux rename-session -t {shell_single_quote('=' + old_valid)} {shell_single_quote(new_valid)}"
+        )
+
+    @classmethod
     def build_create_detached_session_command(
         cls, name: str, working_directory: str = ""
     ) -> str | None:

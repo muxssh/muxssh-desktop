@@ -716,6 +716,31 @@ class TerminalSession:
             await self.refresh_tmux_status()
         return True
 
+    async def tmux_rename_session(self, old_name: str, new_name: str) -> bool:
+        old_valid = TmuxCommandBuilder.validate_session_name(old_name)
+        new_valid = TmuxCommandBuilder.validate_session_name(new_name)
+        if not old_valid or not new_valid:
+            raise ValueError("Invalid tmux session name.")
+        if old_valid == new_valid:
+            raise ValueError("New session name must be different.")
+        cmd = TmuxCommandBuilder.build_rename_session_command(old_valid, new_valid)
+        if not cmd:
+            raise ValueError("Invalid tmux session name.")
+        rc, _, stderr_b = await self.run_control_command(cmd, timeout=6.0)
+        if rc != 0:
+            err = stderr_b.decode("utf-8", errors="replace").strip()
+            raise RuntimeError(err or "Failed to rename tmux session.")
+        if (
+            not self.open_as_shell
+            and self.tmux_config.enabled
+            and self.tmux_config.session_name.strip() == old_valid
+        ):
+            self.tmux_config.session_name = new_valid
+        await asyncio.sleep(0.1)
+        if self.state == "live" and self._conn is not None:
+            await self.refresh_tmux_status()
+        return True
+
     async def tmux_set_mouse(self, enabled: bool) -> bool:
         rc, _, _ = await self.run_control_command(
             TmuxCommandBuilder.build_set_mouse_command(enabled), timeout=5.0
