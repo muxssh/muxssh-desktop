@@ -41,7 +41,7 @@
     voiceHasApiKey: false,
     voicePresets: {},
     voiceStatus: "idle", // "idle" | "recording" | "transcribing"
-    appVersion: "1.3.0",
+    appVersion: "1.3.1",
     updateStatus: null,
     updateDismissed: false,
     updateUpgrading: false,
@@ -2069,6 +2069,7 @@
                     <div class="list-card-actions">
                       <button class="pill-btn" data-tmux-switch="${escapeHtml(s.name)}">${escapeHtml(t("tmuxSwitch"))}</button>
                       <button class="pill-btn primary" data-tmux-newtab="${escapeHtml(s.name)}">${escapeHtml(t("tmuxOpenNewTab"))}</button>
+                      <button class="pill-btn danger" data-tmux-kill="${escapeHtml(s.name)}" data-tmux-attached="${attachedCount}">${escapeHtml(t("delete"))}</button>
                     </div>
                   </div>
                 `;
@@ -2142,6 +2143,35 @@
         const sname = btn.getAttribute("data-tmux-newtab");
         const baseTmux = { ...(active.tmux_config || {}), enabled: true, session_name: sname };
         await connectToHost(active.host_id, baseTmux, false);
+      };
+    });
+
+    document.querySelectorAll("[data-tmux-kill]").forEach((btn) => {
+      btn.onclick = async () => {
+        const sname = btn.getAttribute("data-tmux-kill");
+        const attachedCount = Number(btn.getAttribute("data-tmux-attached") || "0");
+        const msg =
+          attachedCount > 0
+            ? t("tmuxKillConfirmAttached", { name: sname, count: attachedCount })
+            : t("tmuxKillConfirm", { name: sname });
+        if (!window.confirm(msg)) return;
+        btn.disabled = true;
+        try {
+          const res = await api(`/api/sessions/${active.id}/tmux/kill`, {
+            method: "POST",
+            json: { name: sname },
+          });
+          if (res.session) upsertSessionSummary(res.session);
+          showToast(t("tmuxKilled", { name: sname }));
+          if (active.state === "live") {
+            openTmuxModal();
+          } else {
+            closeModal();
+          }
+        } catch (err) {
+          btn.disabled = false;
+          showToast(err.message);
+        }
       };
     });
 

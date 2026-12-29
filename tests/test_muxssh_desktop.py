@@ -94,6 +94,12 @@ def test_tmux_command_builder() -> None:
     assert create_detached is not None
     assert "tmux -u new-session -d -s 'work' -c $HOME/'proj'" in create_detached
 
+    kill_cmd = TmuxCommandBuilder.build_kill_session_command("work")
+    assert kill_cmd is not None
+    assert "tmux kill-session -t '=work'" in kill_cmd
+    assert TmuxCommandBuilder.build_kill_session_command("") is None
+    assert TmuxCommandBuilder.build_kill_session_command("bad:name") is None
+
     parsed = TmuxCommandBuilder.parse_list_sessions(
         "__TMUX_VER__\ttmux 3.5a\n__TMUX_MOUSE__\toff\n"
         "__TMUX_SESS__\tcodex\t2\t1\t/Users/dev/Project\n"
@@ -756,7 +762,9 @@ def test_updater_version_compare_and_api(monkeypatch: pytest.MonkeyPatch) -> Non
         assert st["update_available"] is True
         assert st["error"] is None
 
-        monkeypatch.setattr(updater_mod, "fetch_latest_pypi_version", lambda: "1.3.0")
+        from muxssh_desktop import __version__
+
+        monkeypatch.setattr(updater_mod, "fetch_latest_pypi_version", lambda: __version__)
         res2 = client.get("/api/update/status?force=1", headers=headers)
         assert res2.status_code == 200
         assert res2.json()["update_available"] is False
@@ -939,6 +947,130 @@ def test_sftp_list_upload_download_and_mkdir(tmp_path: Path) -> None:
     finally:
         stop_evt.set()
         thread.join(timeout=5.0)
+
+
+def test_tmux_kill_api_endpoint(tmp_path: Path) -> None:
+    import socket
+    import threading
+    import time
+
+    killed_cmds: list[str] = []
+
+    async def process_factory(process: asyncssh.SSHServerProcess[bytes]) -> None:
+        cmd_bytes = process.command
+        cmd = (
+            cmd_bytes
+            if isinstance(cmd_bytes, str)
+            else (cmd_bytes.decode("utf-8", errors="replace") if cmd_bytes else "")
+        )
+        if cmd:
+            if cmd.strip() == "true":
+                process.exit(0)
+                return
+            if "tmux kill-session" in cmd:
+                killed_cmds.append(cmd)
+                process.exit(0)
+                return
+            if "tmux list-sessions" in cmd:
+                process.stdout.write(b"__TMUX_VER__\ttmux 3.8\n__TMUX_MOUSE__\ton\n")
+                process.exit(0)
+                return
+            process.exit(0)
+            return
+        try:
+            await process.stdin.read()
+        except Exception:
+            pass
+        process.exit(0)
+
+    host_key = asyncssh.generate_private_key("ssh-ed25519")
+    host_fp = normalize_sha256_fingerprint(host_key.get_fingerprint("sha256"))
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+
+    ready = threading.Event()
+    stop_evt = threading.Event()
+
+    def run_ssh_server() -> None:
+        async def serve() -> None:
+            server = await asyncssh.create_server(
+                lambda: _LoopbackSSHServer("dev", "pw"),
+                "127.0.0.1",
+                port,
+                server_host_keys=[host_key],
+                process_factory=process_factory,
+                encoding=None,
+            )
+            ready.set()
+            try:
+                while not stop_evt.is_set():
+                    await asyncio.sleep(0.05)
+            finally:
+                server.close()
+                await server.wait_closed()
+
+        asyncio.run(serve())
+
+    thread = threading.Thread(target=run_ssh_server, daemon=True)
+    thread.start()
+    assert ready.wait(timeout=5.0)
+
+    try:
+        app = create_app(data_dir=tmp_path, auth_token="kill-tok", use_keyring=False)
+        headers = {"X-MuxSSH-Token": "kill-tok"}
+        with TestClient(app) as client:
+            host_id = client.post(
+                "/api/hosts",
+                headers=headers,
+                json={
+                    "name": "Kill Loop",
+                    "host": "127.0.0.1",
+                    "port": port,
+                    "username": "dev",
+                    "auth_method": "password",
+                    "password": "pw",
+                    "fingerprint": host_fp,
+                    "tmux": {"enabled": False},
+                },
+            ).json()["host"]["id"]
+            sid = client.post(
+                "/api/sessions",
+                headers=headers,
+                json={"host_id": host_id, "open_as_shell": True, "password": "pw"},
+            ).json()["session"]["id"]
+
+            deadline = time.time() + 8.0
+            while time.time() < deadline:
+                lst = client.get("/api/sessions", headers=headers).json()["sessions"]
+                cur = next((x for x in lst if x["id"] == sid), None)
+                if cur and cur["state"] == "live":
+                    break
+                time.sleep(0.05)
+
+            bad = client.post(
+                f"/api/sessions/{sid}/tmux/kill",
+                headers=headers,
+                json={"name": "bad:name"},
+            )
+            assert bad.status_code == 400
+
+            ok = client.post(
+                f"/api/sessions/{sid}/tmux/kill",
+                headers=headers,
+                json={"name": "work"},
+            )
+            assert ok.status_code == 200
+            assert ok.json()["ok"] is True
+            assert len(killed_cmds) == 1
+            assert "tmux kill-session -t '=work'" in killed_cmds[0]
+
+            client.delete(f"/api/sessions/{sid}", headers=headers)
+    finally:
+        stop_evt.set()
+        thread.join(timeout=5.0)
+
 
 
 

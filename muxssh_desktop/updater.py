@@ -144,6 +144,23 @@ class UpdateManager:
                 timeout=timeout,
                 check=False,
             )
+            if res.returncode != 0 and "externally-managed-environment" in (res.stderr or ""):
+                retry_cmd = [
+                    sys.executable,
+                    "-m",
+                    "pip",
+                    "install",
+                    "-U",
+                    "--break-system-packages",
+                    "muxssh-desktop",
+                ]
+                res = subprocess.run(
+                    retry_cmd,
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout,
+                    check=False,
+                )
             summary = _summarize_output(res.stdout, res.stderr)
             return res.returncode == 0, summary
         except Exception as exc:

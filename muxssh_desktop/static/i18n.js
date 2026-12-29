@@ -260,7 +260,10 @@
     "sftpColName": "Name",
     "sftpColSize": "Size",
     "sftpColModified": "Modified",
-    "sftpColActions": "Actions"
+    "sftpColActions": "Actions",
+    "tmuxKillConfirm": "Delete tmux session \"{name}\"? All running processes inside it will be terminated.",
+    "tmuxKillConfirmAttached": "tmux session \"{name}\" currently has {count} connected client(s). Delete it anyway?",
+    "tmuxKilled": "Deleted tmux session: {name}"
   };
 
   const ZH = {
@@ -524,7 +527,10 @@
     "sftpColName": "名称",
     "sftpColSize": "大小",
     "sftpColModified": "修改时间",
-    "sftpColActions": "操作"
+    "sftpColActions": "操作",
+    "tmuxKillConfirm": "确认删除 tmux 会话「{name}」？该会话内正在运行的进程会被终止。",
+    "tmuxKillConfirmAttached": "tmux 会话「{name}」当前有 {count} 个客户端在线，确认强制删除？",
+    "tmuxKilled": "已删除 tmux 会话：{name}"
   };
 
   function resolveLang(setting) {

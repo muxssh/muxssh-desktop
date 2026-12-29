@@ -482,6 +482,21 @@ def create_app(
         except ValueError as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
 
+    async def tmux_kill(request: Request) -> JSONResponse:
+        sess = manager.get(request.path_params["session_id"])
+        if sess is None:
+            return JSONResponse({"error": "Session not found."}, status_code=404)
+        if sess.state != "live":
+            return JSONResponse({"error": "Current tab is not connected."}, status_code=400)
+        body = await request.json()
+        try:
+            ok = await sess.tmux_kill_session(str(body.get("name", "")))
+            return JSONResponse(
+                {"ok": ok, "session": sess.summary(), "tmux_status": sess.tmux_status}
+            )
+        except (ValueError, RuntimeError) as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
     async def tmux_mouse(request: Request) -> JSONResponse:
         sess = manager.get(request.path_params["session_id"])
         if sess is None:
@@ -833,6 +848,7 @@ def create_app(
         Route("/api/sessions/{session_id}/tmux/refresh", tmux_refresh, methods=["POST"]),
         Route("/api/sessions/{session_id}/tmux/switch", tmux_switch, methods=["POST"]),
         Route("/api/sessions/{session_id}/tmux/new", tmux_new, methods=["POST"]),
+        Route("/api/sessions/{session_id}/tmux/kill", tmux_kill, methods=["POST"]),
         Route("/api/sessions/{session_id}/tmux/mouse", tmux_mouse, methods=["POST"]),
         Route("/api/sessions/{session_id}/tmux/action", tmux_action, methods=["POST"]),
         Route("/api/sessions/{session_id}/tmux/exit-copy-mode", exit_session_copy_mode, methods=["POST"]),

@@ -703,6 +703,19 @@ class TerminalSession:
         await self.refresh_tmux_status()
         return True
 
+    async def tmux_kill_session(self, name: str) -> bool:
+        cmd = TmuxCommandBuilder.build_kill_session_command(name)
+        if not cmd:
+            raise ValueError("Invalid tmux session name.")
+        rc, _, stderr_b = await self.run_control_command(cmd, timeout=6.0)
+        if rc != 0:
+            err = stderr_b.decode("utf-8", errors="replace").strip()
+            raise RuntimeError(err or "Failed to delete tmux session.")
+        await asyncio.sleep(0.1)
+        if self.state == "live" and self._conn is not None:
+            await self.refresh_tmux_status()
+        return True
+
     async def tmux_set_mouse(self, enabled: bool) -> bool:
         rc, _, _ = await self.run_control_command(
             TmuxCommandBuilder.build_set_mouse_command(enabled), timeout=5.0

@@ -525,6 +525,13 @@ class TmuxCommandBuilder:
         return cls._PATH_PREFIX + f"tmux switch-client -t {shell_single_quote(valid)}"
 
     @classmethod
+    def build_kill_session_command(cls, name: str) -> str | None:
+        valid = cls.validate_session_name(name)
+        if not valid:
+            return None
+        return cls._PATH_PREFIX + f"tmux kill-session -t {shell_single_quote('=' + valid)}"
+
+    @classmethod
     def build_create_detached_session_command(
         cls, name: str, working_directory: str = ""
     ) -> str | None:
